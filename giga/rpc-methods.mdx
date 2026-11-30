@@ -1,0 +1,144 @@
+---
+title: 'Sei Giga Testnet RPC Methods'
+sidebarTitle: 'RPC Methods'
+description: 'Which JSON-RPC methods the Sei Giga testnet serves, which return a not-supported error, and which are missing, checked against the live RPC and sei-chain.'
+keywords: ['giga rpc methods', 'giga-testnet-1', 'json-rpc support', 'eth_syncing', 'net_peercount', 'eth_getrawtransactionbyhash', 'debug_traceblockbynumber']
+---
+
+The Giga testnet RPC at `https://rpc.giga-testnet-1.platform.sei.io` serves part of the Ethereum JSON-RPC API. Each method on this page is in one of three groups:
+
+- **Served**: the method works. The [RPC limits](/giga/rpc-limits) apply.
+- **Not supported**: the method exists, but it always fails with code `-32000` and a message that says it is not supported.
+- **Missing**: the RPC does not have the method. A call fails with code `-32601` and the message `the method <name> does not exist/is not available`.
+
+<Note>
+  This list was checked against [`giga/evmonly/rpc`](https://github.com/sei-protocol/sei-chain/tree/main/giga/evmonly/rpc) on sei-chain `main`, and against calls to `giga-testnet-1` (build `7414b3c`) on November 30, 2026. It can change when the testnet is upgraded.
+</Note>
+
+## Served methods
+
+### Chain and fees
+
+| Method | Notes |
+| --- | --- |
+| `eth_chainId` | Returns `0x532` (1330) |
+| `eth_blockNumber` | |
+| `eth_gasPrice` | |
+| `eth_maxPriorityFeePerGas` | |
+| `eth_feeHistory` | Up to 1,024 blocks per request |
+| `net_version` | Returns `1330` |
+| `web3_clientVersion` | Returns `Sei/<build>/<os>-<arch>/<go version>` |
+
+### Blocks
+
+| Method | Notes |
+| --- | --- |
+| `eth_getBlockByNumber` | `latest`, `safe`, `finalized`, and `pending` return the latest block |
+| `eth_getBlockByHash` | |
+| `eth_getBlockReceipts` | |
+| `eth_getBlockTransactionCountByNumber` | |
+| `eth_getBlockTransactionCountByHash` | |
+
+### Transactions
+
+| Method | Notes |
+| --- | --- |
+| `eth_sendRawTransaction` | |
+| `eth_getTransactionByHash` | Returns only transactions in committed blocks |
+| `eth_getTransactionReceipt` | |
+| `eth_getTransactionByBlockNumberAndIndex` | |
+| `eth_getTransactionByBlockHashAndIndex` | |
+| `eth_getTransactionCount` | `pending` returns the committed nonce |
+| `eth_getTransactionErrorByHash` | Sei extension. Returns the EVM error of a failed transaction, or an empty string |
+| `eth_getVMError` | Sei extension. Like `eth_getTransactionErrorByHash`, but fails when the transaction has no receipt |
+
+### State
+
+| Method | Notes |
+| --- | --- |
+| `eth_getBalance` | Latest state, or a block inside the [history window](/giga/rpc-limits#history) |
+| `eth_getCode` | Latest state, or a block inside the history window |
+| `eth_getStorageAt` | Latest state, or a block inside the history window |
+
+### Calls and gas estimation
+
+| Method | Notes |
+| --- | --- |
+| `eth_call` | Capped at 10,000,000 gas. Accepts state and block overrides |
+| `eth_estimateGas` | Capped at 10,000,000 gas |
+| `eth_estimateGasAfterCalls` | Sei extension. Estimates gas for a call after it applies up to 100 earlier calls |
+| `eth_createAccessList` | |
+
+### Logs and filters
+
+| Method | Notes |
+| --- | --- |
+| `eth_getLogs` | Up to 2,000 blocks and 10,000 logs per query |
+| `eth_newFilter` | |
+| `eth_newBlockFilter` | |
+| `eth_getFilterChanges` | |
+| `eth_getFilterLogs` | |
+| `eth_uninstallFilter` | |
+
+### Subscriptions
+
+| Method | Notes |
+| --- | --- |
+| `eth_subscribe` | WebSocket only. Supports `newHeads` and `logs` |
+| `eth_unsubscribe` | WebSocket only |
+
+### Tracing
+
+| Method | Notes |
+| --- | --- |
+| `debug_traceTransaction` | Native tracers only |
+| `debug_traceBlockByNumber` | Native tracers only |
+| `debug_traceBlockByHash` | Native tracers only |
+| `debug_traceCall` | Native tracers only |
+
+## Not supported
+
+These methods fail with code `-32000`.
+
+| Method | Error message |
+| --- | --- |
+| `eth_syncing` | `eth_syncing is not supported on Sei EVM RPC` |
+| `eth_getProof` | `eth_getProof is not supported yet; please reach out to the Sei Labs if you need this endpoint` |
+| `eth_blobBaseFee` | `blobs not supported on this chain` |
+| `eth_newPendingTransactionFilter` | `eth_newPendingTransactionFilter is not supported on Sei EVM RPC` |
+| `debug_getRawTransaction` | `debug_getRawTransaction is not supported on Sei EVM RPC` |
+| `debug_getRawBlock` | `debug_getRawBlock is not supported on Sei EVM RPC` |
+| `debug_getRawHeader` | `debug_getRawHeader is not supported on Sei EVM RPC` |
+| `debug_getRawReceipts` | `debug_getRawReceipts is not supported on Sei EVM RPC` |
+
+The `newPendingTransactions` and `syncing` subscription types also fail. `eth_subscribe` rejects them with code `-32601`.
+
+## Missing methods
+
+These methods fail with code `-32601`.
+
+| Area | Methods |
+| --- | --- |
+| Node status | `net_peerCount`, `net_listening` |
+| Raw transactions | `eth_getRawTransactionByHash` |
+| Accounts and signing | `eth_accounts`, `eth_sign`, `eth_sendTransaction` |
+| Mining | `eth_coinbase`, `eth_mining`, `eth_hashrate` |
+| Protocol version | `eth_protocolVersion` |
+| Uncles | `eth_getUncleCountByBlockNumber`, `eth_getUncleByBlockNumberAndIndex` |
+| Headers | `eth_getHeaderByNumber` |
+| Simulation | `eth_simulateV1` |
+| Utilities | `web3_sha3` |
+| Parity-style tracing | `trace_block`, `trace_transaction` |
+| Transaction pool | `txpool_status`, `txpool_content` |
+| Sei Mainnet extensions | `sei_*` methods, such as `sei_getEVMAddress` and `sei_getCosmosTx` |
+
+## Work around missing methods
+
+- **Health checks.** Call `eth_blockNumber` or `eth_chainId` instead of `net_peerCount`, `net_listening`, or `eth_syncing`.
+- **Raw transactions.** Keep the signed raw transaction in your client when you send it, because the RPC cannot return it later.
+- **Pending transactions.** Poll `eth_getTransactionReceipt` until the receipt appears. The RPC has no pending pool to query.
+- **Parity-style traces.** Call `debug_traceBlockByNumber` or `debug_traceTransaction` with `flatCallTracer`.
+- **Signing.** Sign transactions in your wallet or client library, and send them with `eth_sendRawTransaction`.
+- **Sei addresses.** `giga-testnet-1` is EVM-only. Use `0x` addresses. The `sei_*` address methods do not apply.
+
+For the methods that Sei Mainnet and Sei Testnet serve, see the [EVM RPC reference](/evm/reference).

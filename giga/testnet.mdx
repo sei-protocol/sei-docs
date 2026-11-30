@@ -1,0 +1,157 @@
+---
+title: 'Connect to the Sei Giga Testnet'
+sidebarTitle: 'Connect to the Testnet'
+description: 'Connect to giga-testnet-1, the public Sei Giga testnet: EVM chain ID 1330, RPC and WebSocket endpoints, the faucet, and how it differs from Sei Testnet.'
+keywords: ['sei giga testnet', 'giga-testnet-1', 'chain id 1330', 'giga rpc endpoint', 'giga faucet', 'autobahn testnet', 'evm-only']
+---
+
+import { AddSeiButton } from '/snippets/add-sei-button.jsx';
+
+`giga-testnet-1` is the public Sei Giga testnet. It runs [Autobahn consensus](/giga#autobahn-consensus) and Giga's EVM-only execution stack. Use it to try your contracts, dApps, and indexers on Giga.
+
+The Giga testnet is a separate chain. It is not [Sei Testnet](/learn/dev-chains#testnet). It has its own chain ID, and accounts, balances, and contracts on one network do not exist on the other.
+
+<Warning>
+  `giga-testnet-1` is a temporary test network. It can be reset, and a reset deletes every balance and contract on it. Script your deployments so that you can redeploy after a reset.
+</Warning>
+
+## Network details
+
+| Field | Value |
+| --- | --- |
+| Network | `giga-testnet-1` |
+| EVM chain ID | `1330` (`0x532`) |
+| RPC | `https://rpc.giga-testnet-1.platform.sei.io` |
+| WebSocket | `wss://rpc.giga-testnet-1.platform.sei.io` |
+| Faucet | [faucet.giga-testnet-1.platform.sei.io](https://faucet.giga-testnet-1.platform.sei.io) |
+| Native token | SEI (18 decimals) |
+| Block explorer | None listed |
+
+<AddSeiButton network="giga-testnet" label="Add the Giga testnet to your wallet" />
+
+The RPC accepts requests from any origin, so browser dApps and wallets can call it directly.
+
+To check that you can reach the RPC, request the chain ID. The result is `0x532`, which is `1330`:
+
+```bash
+curl -s -X POST https://rpc.giga-testnet-1.platform.sei.io \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}'
+```
+
+## Get test tokens
+
+No account on `giga-testnet-1` starts with a balance. Get SEI from the Giga testnet faucet:
+
+<Steps>
+  <Step title="Open the faucet">
+    Go to [faucet.giga-testnet-1.platform.sei.io](https://faucet.giga-testnet-1.platform.sei.io).
+  </Step>
+  <Step title="Enter your address">
+    Enter your EVM (`0x`) address.
+  </Step>
+  <Step title="Claim SEI">
+    Each claim sends 100 SEI. The faucet refuses an address that already holds 1,000 SEI or more.
+  </Step>
+</Steps>
+
+The [Sei Testnet faucet](/learn/faucet) does not fund Giga testnet addresses.
+
+## Configure your tools
+
+<Tabs>
+  <Tab title="viem">
+    ```typescript title="giga-testnet.mts"
+    import { createPublicClient, defineChain, http } from 'viem';
+
+    export const seiGigaTestnet = defineChain({
+      id: 1330,
+      name: 'Sei Giga Testnet',
+      nativeCurrency: { name: 'Sei', symbol: 'SEI', decimals: 18 },
+      rpcUrls: {
+        default: {
+          http: ['https://rpc.giga-testnet-1.platform.sei.io'],
+          webSocket: ['wss://rpc.giga-testnet-1.platform.sei.io']
+        }
+      },
+      testnet: true
+    });
+
+    const client = createPublicClient({ chain: seiGigaTestnet, transport: http() });
+    console.log(await client.getChainId()); // 1330
+    ```
+
+    The example uses top-level `await`, so run it as a `.mts` file with `npx tsx giga-testnet.mts`.
+  </Tab>
+  <Tab title="ethers">
+    ```typescript title="giga-testnet.mts"
+    import { JsonRpcProvider } from 'ethers';
+
+    const provider = new JsonRpcProvider('https://rpc.giga-testnet-1.platform.sei.io', 1330, {
+      staticNetwork: true
+    });
+    console.log(await provider.getBlockNumber());
+    ```
+
+    The example uses top-level `await`, so run it as a `.mts` file with `npx tsx giga-testnet.mts`.
+  </Tab>
+  <Tab title="Hardhat">
+    Add the network to the `networks` block of your `hardhat.config.ts`. The rest of the file is the same as in the [Hardhat guide](/evm/evm-hardhat):
+
+    ```typescript title="hardhat.config.ts"
+    networks: {
+      // Sei Giga testnet
+      seigigatestnet: {
+        type: 'http',
+        chainType: 'l1',
+        url: 'https://rpc.giga-testnet-1.platform.sei.io',
+        accounts: [configVariable('SEI_PRIVATE_KEY')],
+        chainId: 1330
+      }
+    }
+    ```
+
+    Then deploy with `--network seigigatestnet`.
+  </Tab>
+  <Tab title="Foundry">
+    ```bash
+    # Check the connection. Prints 1330.
+    cast chain-id --rpc-url https://rpc.giga-testnet-1.platform.sei.io
+
+    # Deploy a contract. forge create only simulates unless you pass --broadcast.
+    forge create src/Counter.sol:Counter \
+      --rpc-url https://rpc.giga-testnet-1.platform.sei.io \
+      --private-key "$PRIVATE_KEY" \
+      --broadcast
+    ```
+  </Tab>
+</Tabs>
+
+## How the Giga testnet differs from Sei Testnet
+
+- **EVM JSON-RPC only.** There are no Cosmos RPC, REST, or gRPC endpoints, and no `sei_*` JSON-RPC methods. Some standard Ethereum methods are missing too. [RPC methods](/giga/rpc-methods) lists what the RPC serves.
+- **RPC limits.** Batches, log queries, gas estimation, filters, and subscriptions have caps that you can reach in your first session. [RPC limits](/giga/rpc-limits) lists each cap and the error that you get past it.
+- **Recent history only.** The RPC keeps a rolling window of recent blocks. It cannot return blocks, receipts, logs, or state from before that window. See [History](/giga/rpc-limits#history).
+- **Pending nonces.** `eth_getTransactionCount` with the `pending` tag returns the committed nonce. Track nonces in your client when you send several transactions in a row. See [Nonces and pending state](/giga/rpc-limits#nonces-and-pending-state).
+- **Fees.** Read gas prices from `eth_gasPrice` and `eth_maxPriorityFeePerGas`. Do not reuse values from Sei Mainnet or Sei Testnet, because the fee parameters differ.
+- **Validators.** The validator set is fixed at genesis, and there is no staking on `giga-testnet-1`.
+- **Sei precompiles.** Sei's precompiles are being ported to the EVM-only execution stack one at a time. Test each precompile call on `giga-testnet-1` before you depend on it.
+
+<Info>If the RPC or the faucet does not respond, try again later. You can also ask for help in the [Sei Tech Chat](https://t.me/+KZdhZ1eE-G01NmZk) on Telegram.</Info>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card horizontal title="RPC limits" icon="gauge-high" href="/giga/rpc-limits">
+    Every cap the Giga testnet RPC enforces, and the error that each one returns.
+  </Card>
+  <Card horizontal title="RPC methods" icon="table" href="/giga/rpc-methods">
+    Which JSON-RPC methods are served, not supported, or missing.
+  </Card>
+  <Card horizontal title="Developer guide" icon="code" href="/giga/developers">
+    What Giga changes for contracts and dApps: finality, fees, and parallel-friendly patterns.
+  </Card>
+  <Card horizontal title="Sei Giga overview" icon="bolt" href="/giga">
+    The architecture, the roadmap, and how Giga ships.
+  </Card>
+</CardGroup>

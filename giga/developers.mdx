@@ -17,28 +17,32 @@ The environment around your contracts will change:
 - A priority fee will buy a position in the order, not a proposer's favor.
 - State proofs will work differently.
 
-Transaction ingress will initially route complete transactions to validator lanes. The later [Sedna](/learn/sei-giga-specs#sedna-private-dissemination) milestone will introduce coded symbol bundles. This page covers each change, plus the patterns that make the best use of Giga's parallel execution.
+Transaction ingress will initially route complete transactions to validator lanes. The later [Sedna](/giga/specs#sedna-private-dissemination) milestone will introduce coded symbol bundles. This page covers each change, plus the patterns that make the best use of Giga's parallel execution.
 
 <Info>
-  Sei Giga will roll out as [phased upgrades to the live network](/learn/sei-giga#how-will-sei-giga-ship). As of August 2026, there is no public Giga testnet yet. Sections about components that have not activated are forward-looking and subject to change. Statements about Ares v6.6, retired native Oracle queries, and IBC reflect the live network as of August 2026. To build on Sei today, start with the [EVM development guides](/evm/evm-general).
+  Sei Giga will roll out as [phased upgrades to the live network](/giga#how-will-sei-giga-ship). Sections about components that have not activated are forward-looking and subject to change. Statements about Ares v6.6, retired native Oracle queries, and IBC reflect the live network as of August 2026. To build on Sei today, start with the [EVM development guides](/evm/evm-general).
 </Info>
+
+<Tip>
+  To try Giga now, use `giga-testnet-1`, the public Giga testnet. It is a separate, temporary test chain with EVM chain ID `1330`, and it is not Sei Testnet. For endpoints and setup, see [Connect to the Giga testnet](/giga/testnet). The testnet RPC has its own [limits](/giga/rpc-limits) and [method support](/giga/rpc-methods).
+</Tip>
 
 ## What will stay the same
 
 - Contract code: Solidity and Vyper will compile against standard EVM semantics. Opcodes and standard Ethereum precompiles will track Ethereum near parity. Retired Sei-native precompiles are outside this compatibility statement.
-- Tooling: the standard JSON-RPC methods will remain (`eth_call`, `eth_sendRawTransaction`, `eth_getTransactionReceipt`, `eth_feeHistory`, `eth_subscribe` for new heads), so Foundry, Hardhat, viem, ethers.js, and wagmi will work unchanged.
-- Accounts and signing: the same `0x` addresses and the same ECDSA flow, with a [post-quantum migration path](/learn/sei-giga-specs#post-quantum-migration) specified for the long term.
+- Tooling: the standard JSON-RPC methods will remain (`eth_call`, `eth_sendRawTransaction`, `eth_getTransactionReceipt`, `eth_feeHistory`, `eth_subscribe` for new heads), so Foundry, Hardhat, viem, ethers.js, and wagmi will work unchanged. For the methods that the Giga testnet serves today, see [RPC methods](/giga/rpc-methods).
+- Accounts and signing: the same `0x` addresses and the same ECDSA flow, with a [post-quantum migration path](/giga/specs#post-quantum-migration) specified for the long term.
 - The gas token: SEI will stay the native token for gas, staking, and fees.
-- The network itself: Giga will upgrade the live Sei network in place, with no new chain to redeploy to.
+- The network itself: Giga will upgrade the live Sei network in place, with no new chain to redeploy to. The Giga testnet is a separate chain for testing only.
 
 ## What will change for your application
 
 | Area                | On Ethereum / Sei today                                 | On Sei Giga                                                                                      | What you should do                                                            |
 | ------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
 | Finality            | Block inclusion / finalized tag                            | Ordering finality (measured &lt;250 ms), execution receipt, then state attestation finality | Wait for the stage your flow requires (see [below](#finality-on-giga-which-signal-to-wait-for)) |
-| Mempool             | Public pending pool, gossip, frontrunning games           | No traditional public mempool. Complete transactions route to lanes before Sedna. The later [Sedna](/learn/sei-giga-specs#sedna-private-dissemination) milestone adds coded symbol bundles | Drop pending-pool assumptions. There will be no pending stream to watch |
+| Mempool             | Public pending pool, gossip, frontrunning games           | No traditional public mempool. Complete transactions route to lanes before Sedna. The later [Sedna](/giga/specs#sedna-private-dissemination) milestone adds coded symbol bundles | Drop pending-pool assumptions. There will be no pending stream to watch |
 | Priority fee        | Paid to the block proposer, and buys inclusion favor      | Strictly enforced for ordering, then socialised across validators by stake × liveness             | Use the tip to express urgency. The protocol does not pay a specific proposer for preferential treatment |
-| State proofs        | `eth_getProof` against the block state root on Ethereum. Sei does not support `eth_getProof` | No state root. [BUD proofs](/learn/sei-giga-specs#block-update-digests-buds) against attested per-block digests | Avoid a hard dependency on `eth_getProof`. Plan for BUD-based verification      |
+| State proofs        | `eth_getProof` against the block state root on Ethereum. Sei does not support `eth_getProof` | No state root. [BUD proofs](/giga/specs#block-update-digests-buds) against attested per-block digests | Avoid a hard dependency on `eth_getProof`. Plan for BUD-based verification      |
 | Randomness          | `PREVRANDAO` (beacon randomness)                          | `PREVRANDAO` not supported with Ethereum semantics                                                | Use a VRF or oracle for randomness                                              |
 | Blob transactions   | EIP-4844 type-3 transactions                              | Will not be supported (Giga will remain an L1, not a rollup DA consumer)                          | Nothing to do unless you post blobs                                             |
 | Block gas limit     | Fixed per-block constant                                  | No Ethereum-style fixed block gas limit. Lane and consensus parameters will bound throughput      | Do not encode assumptions about a specific block gas limit                      |
@@ -50,7 +54,7 @@ Giga will separate consensus from execution. Applications will observe three sta
 
 - Ordering finality (measured under 250 ms on the internal devnet): consensus has fixed your transaction's position under the protocol's stated assumptions. Execution follows, so you do not get a receipt or execution result at this stage.
 - Execution receipt: a node has executed the ordered transaction and can report its result. This is the first stage at which your application can know whether the transaction succeeded or reverted. It is not a quorum attestation.
-- State attestation finality, a bounded number of blocks later: a two-thirds voting-power quorum has signed the block's [divergence digest](/learn/sei-giga-specs#lattice-hash-divergence-digests). This confirms the executed results.
+- State attestation finality, a bounded number of blocks later: a two-thirds voting-power quorum has signed the block's [divergence digest](/giga/specs#lattice-hash-divergence-digests). This confirms the executed results.
 
 <GigaFinalitySignals />
 
@@ -70,14 +74,14 @@ A transaction revert is an execution result and does not invalidate the rest of 
 
 On Autobahn before the later Sedna milestone, RPC nodes will route complete signed transactions into validator proposal lanes without a shared public pending pool. After Sedna activates, RPC ingress will distribute coded symbol bundles instead. Executors will reconstruct the transaction after the finalized symbols cross the decode threshold. Autobahn's pipelining is designed for an effective steady-state cadence of one committed cut per 1.5 network round trips. This is not a submission-to-finality guarantee. In practice:
 
-- There will be no public mempool to scan for victims. The merged execution order will be a [deterministic function](/learn/sei-giga-specs#deterministic-merge-rule) of finalized lane contents. This is designed to reduce post-consensus proposer discretion. Sedna is intended to add pre-execution privacy. Its guarantees depend on coding parameters and the number of colluding lanes.
-- Pending semantics will change. Do not build features that depend on watching a gossiped pending-transaction stream. The validator responsible for your sender address will answer pending-nonce queries. The RPC layer will route these queries for you.
+- There will be no public mempool to scan for victims. The merged execution order will be a [deterministic function](/giga/specs#deterministic-merge-rule) of finalized lane contents. This is designed to reduce post-consensus proposer discretion. Sedna is intended to add pre-execution privacy. Its guarantees depend on coding parameters and the number of colluding lanes.
+- Pending semantics will change. Do not build features that depend on watching a gossiped pending-transaction stream. The validator responsible for your sender address will answer pending-nonce queries. The RPC layer will route these queries for you. On the Giga testnet today, `eth_getTransactionCount` with the `pending` tag returns the committed nonce, so track nonces in your client (see [Nonces and pending state](/giga/rpc-limits#nonces-and-pending-state)).
 - You will control your own censorship resistance. If censorship resistance matters for a transaction, submit the identical signed transaction to multiple validators. Only one copy will execute, because duplicates will be dropped by hash at merge time. Extra copies will pay a distribution fee and get part of the tip back. A single submission will be the right default for most transactions.
 - Each validator is designed to include at most one copy of a given transaction per epoch. Attempts to amplify a transaction within one validator's lane will therefore struggle to succeed. Cross-validator duplicates remain possible for censorship resistance and will pay the distribution fee.
 
 ## Fees on Giga
 
-Giga will price three things separately (full details in the [fee model spec](/learn/sei-giga-specs#fee-model)):
+Giga will price three things separately (full details in the [fee model spec](/giga/specs#fee-model)):
 
 1. The execution fee: an EIP-1559-style dynamic base fee for the gas a transaction consumes. `eth_feeHistory` and `eth_maxPriorityFeePerGas` will remain your estimation tools.
 2. The ordering fee, better known as the priority fee. Giga will enforce it strictly: lanes in each committed cut will be ordered by their highest included tip. A higher tip will therefore buy earlier execution, deterministically. The fee will also be socialised: pooled per epoch and distributed to validators by stake and liveness. This design is intended to reduce protocol-level incentives to tip a specific proposer. Out-of-protocol side payments remain outside the current specification.
@@ -89,7 +93,7 @@ For gas metering inside the EVM, Sei's existing schedule will continue to apply,
 
 ## Writing parallel-friendly contracts
 
-Giga will execute each block with [Block-STM-style optimistic concurrency](/learn/sei-giga-specs#parallel-execution-block-stm-style-occ). Transactions will run in parallel and re-execute only when their read and write sets collide. Sei Labs measured that [64.85% of historical Ethereum transactions could have been parallelized](https://blog.sei.io/research-64-85-of-ethereum-transactions-can-be-parallelized/) under this model. Your contract's storage layout will decide which side of that statistic it lands on.
+Giga will execute each block with [Block-STM-style optimistic concurrency](/giga/specs#parallel-execution-block-stm-style-occ). Transactions will run in parallel and re-execute only when their read and write sets collide. Sei Labs measured that [64.85% of historical Ethereum transactions could have been parallelized](https://blog.sei.io/research-64-85-of-ethereum-transactions-can-be-parallelized/) under this model. Your contract's storage layout will decide which side of that statistic it lands on.
 
 Transactions that touch disjoint storage will run simultaneously. Transactions that contend on one hot slot will serialize. The engine will retry conflicted transactions. Under sustained contention, it will fall back to sequential execution. This fallback is designed to protect correctness at the cost of speed.
 
@@ -169,12 +173,15 @@ The retired native Oracle precompile at `0x0000000000000000000000000000000000001
 - Audit for hot slots. Per-user state isolation is the single most effective change for parallel throughput. The first Ares phase went live with the mandatory Sei Mainnet v6.6 upgrade on August 4, 2026. Broader Ares work continues in later releases.
 - Classify your confirmation flows. Decide which flows only need the fixed order, which act on an execution receipt, and which wait for state attestation. The three-stage model will then need only a configuration change, not a redesign.
 - Remove fragile dependencies. Anything that relies on `eth_getProof` and state roots ([not supported on Sei](/evm/evm-parity/evm-compatibility#proof-verification)), `PREVRANDAO` randomness, blob transactions, or watching the public mempool will need a plan.
-- Do not wait for a "Giga chain." There will not be one. Giga will arrive on the network where you are already deployed. Standard EVM contracts that do not depend on retired Sei-native surfaces are designed to carry over without redeployment.
+- Test on the Giga testnet. Deploy to [`giga-testnet-1`](/giga/testnet) to see how your dApp handles fast blocks, the [RPC limits](/giga/rpc-limits), and the missing [RPC methods](/giga/rpc-methods).
+- Do not wait for a "Giga chain" to deploy on. Giga will arrive on the network where you are already deployed. The Giga testnet is a separate chain for testing only. Standard EVM contracts that do not depend on retired Sei-native surfaces are designed to carry over without redeployment.
 
 ## Related
 
-- [Sei Giga overview](/learn/sei-giga): architecture and roadmap
-- [Sei Giga technical specification](/learn/sei-giga-specs): the full protocol spec and glossary
+- [Sei Giga overview](/giga): architecture and roadmap
+- [Connect to the Giga testnet](/giga/testnet): chain ID, endpoints, and faucet for `giga-testnet-1`
+- [Giga testnet RPC limits](/giga/rpc-limits) and [RPC methods](/giga/rpc-methods): what the testnet RPC serves, and its caps
+- [Sei Giga technical specification](/giga/specs): the full protocol spec and glossary
 - [EVM development guides](/evm/evm-general): building on Sei today
 - [Differences with Ethereum](/evm/differences-with-ethereum): current-network EVM deltas
 - [SIP-3 migration guide](/learn/sip-03-migration): the EVM-only consolidation

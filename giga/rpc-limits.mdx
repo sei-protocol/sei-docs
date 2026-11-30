@@ -1,0 +1,125 @@
+---
+title: 'Sei Giga Testnet RPC Limits'
+sidebarTitle: 'RPC Limits'
+description: 'Every limit the Sei Giga testnet RPC enforces, with its value and error: batches, request size, eth_getLogs, gas estimation, filters, WebSocket, and history.'
+keywords: ['giga rpc limits', 'giga-testnet-1', 'eth_getlogs block range', 'json-rpc batch limit', 'eth_estimategas gas cap', 'websocket subscriptions', 'rpc errors']
+---
+
+The Giga testnet RPC at `https://rpc.giga-testnet-1.platform.sei.io` enforces the limits on this page. Each table gives the value and what the RPC returns when you go past it, so that your client can handle the error.
+
+<Note>
+  These values were checked against `giga-testnet-1` (build `7414b3c`) on November 30, 2026. They can change when the testnet is upgraded. For the methods that the RPC serves, see [RPC methods](/giga/rpc-methods).
+</Note>
+
+## Requests
+
+| Limit | Value | Past the limit |
+| --- | --- | --- |
+| Requests in one batch | 100 | The whole batch fails with `-32600` `batch too large` |
+| Size of one batch's responses | 25,000,000 bytes | The response that crosses the limit is returned. Later responses fail with `-32003` |
+| Request body | 5 MiB (5,242,880 bytes) per HTTP request or WebSocket message | HTTP `413`. A WebSocket connection closes |
+| Compressed request bodies | Not accepted | A gzip body fails with `-32700` `parse error` |
+| Concurrent `eth_sendRawTransaction` calls | 4,096 per node | `-32005` `server busy` |
+
+Configure your client to stay inside these limits:
+
+- viem batches up to 1,000 requests when you turn batching on. Set `http(url, { batch: { batchSize: 100 } })`.
+- ethers v6 batches up to 100 requests by default, which fits the limit.
+- Send request bodies as uncompressed JSON.
+
+## Transactions and gas
+
+| Limit | Value | Past the limit |
+| --- | --- | --- |
+| Gas limit of one transaction | 50,000,000 | The transaction is rejected with `transaction too large` |
+| `eth_call` gas | 10,000,000 | A higher `gas` value is lowered to 10,000,000. A call that needs more gas fails with `out of gas` |
+| `eth_estimateGas` gas | 10,000,000 | `gas required exceeds allowance (10000000)` |
+| Calls in one `eth_estimateGasAfterCalls` request | 100 | `eth_estimateGasAfterCalls: too many calls` |
+| State override in `eth_call` and `eth_estimateGas` | 100 accounts, and 1,000 storage slots per account | `state override has too many accounts` or `state override has too many slots` |
+
+A transaction can declare up to 50,000,000 gas, but `eth_estimateGas` stops at 10,000,000. If your transaction needs more than 10,000,000 gas, set its gas limit yourself instead of estimating it.
+
+The block gas limit is 100,000,000. The minimum gas price is 1 gwei, and the node refuses a transaction with a lower effective gas price. While blocks are not congested, `eth_gasPrice` suggests a price 10% above the minimum.
+
+## Logs
+
+| Limit | Value | Past the limit |
+| --- | --- | --- |
+| Block range of one `eth_getLogs` query | 2,000 blocks, inclusive | `-32602` `eth_getLogs block range exceeds 2000 blocks` |
+| Logs in one result | 10,000 | `query matches too many logs` |
+| Log data in one result | 64 MiB | `query matches too many log bytes` |
+| Blocks in one `eth_feeHistory` request | 1,024 | A larger count returns 1,024 blocks |
+
+`fromBlock: "earliest"` resolves to the oldest block that the RPC keeps. A query from `earliest` to `latest` therefore spans far more than 2,000 blocks and fails. Page through history in ranges of 2,000 blocks or fewer.
+
+A block outside the [history window](#history) returns an error instead of an empty result:
+
+- `eth_getLogs block is pruned: block N; earliest available block is M`
+- `eth_getLogs block is not yet indexed: block N; latest indexed block is M`
+
+## Filters
+
+| Limit | Value | Past the limit |
+| --- | --- | --- |
+| Installed filters | 1,000 per node | `too many filters: maximum allowed is 1000` |
+| Filter lifetime without a poll | 120 seconds | The filter is removed. A later poll fails with `filter does not exist` |
+| Blocks that a block filter can fall behind | 1,000 | The filter is removed |
+
+The filter limits are shared by every client of the node. `eth_newPendingTransactionFilter` is not supported.
+
+## WebSocket
+
+Connect to `wss://rpc.giga-testnet-1.platform.sei.io`. `eth_subscribe` works only over WebSocket. Over HTTP, it fails with `-32601` `notifications not supported`.
+
+| Limit | Value | Past the limit |
+| --- | --- | --- |
+| Open connections | 2,000 per node | A new connection waits until another connection closes |
+| Subscriptions on one connection | 100 | `no new subscription can be created: this connection's limit is reached` |
+| `newHeads` subscriptions | 10,000 per node | `no new newHeads subscription can be created: the node's limit is reached` |
+| `logs` subscriptions | 1,000 per node | `no new logs subscription can be created: the node's limit is reached` |
+| Subscription types | `newHeads` and `logs` | `newPendingTransactions` and `syncing` fail with `-32601` |
+
+## Tracing
+
+| Limit | Value | Past the limit |
+| --- | --- | --- |
+| Concurrent `debug_trace*` calls | 10 per node | `trace request rejected due to concurrency limit: server busy` |
+| Time for one `debug_trace*` call | 30 seconds | `context deadline exceeded` |
+| Output of the default struct logger | 32 MiB per transaction | The logger stops recording |
+| Tracers | go-ethereum's native tracers | `debug tracer is not allowed; only go-ethereum's native tracers may be used` |
+
+The native tracers are `callTracer`, `flatCallTracer`, `prestateTracer`, `4byteTracer`, `muxTracer`, and `noopTracer`. JavaScript tracers do not run. The `trace_*` methods do not exist. For Parity-style flat traces, call `debug_traceBlockByNumber` with `flatCallTracer`.
+
+Heavy requests, such as `debug_trace*` calls and `eth_getBlockReceipts` for many blocks, can take seconds each. Send them in small batches, and back off when the RPC returns errors.
+
+## History
+
+The RPC keeps a rolling window of about the latest 4.32 million blocks: a rollback window of 1,000 blocks plus a lookback window of 4,320,000 blocks. At the current rate of about five blocks per second, the window covers about 10 days. To keep a longer history, index blocks as they are produced.
+
+| Request before the window | Error |
+| --- | --- |
+| Blocks, receipts, `eth_call`, and traces | `height is not available (requested height: N)` |
+| `eth_getBalance`, `eth_getCode`, `eth_getStorageAt`, and `eth_getTransactionCount` | `the EVM state after block N is not held by this node` |
+| `eth_getLogs` | `eth_getLogs block is pruned: block N; earliest available block is M` |
+
+The `eth_getLogs` error gives the earliest block that the RPC keeps. Use it to find where the window starts. Inside the window, state reads accept a block number or hash, as well as the `latest` tag.
+
+## Nonces and pending state
+
+- `eth_getTransactionCount` with the `pending` tag returns the committed nonce, the same value as `latest`. It does not count transactions that have not reached a block. To send several transactions in a row, track the next nonce in your client, or wait for each receipt before you send the next transaction.
+- Each sender's transactions are admitted in nonce order. A transaction whose nonce is not the sender's next nonce is rejected with `bad nonce: got N, want M`. It does not wait for a gap to fill. For details, see [Giga mode behavior](/node/technical-reference#giga-mode-behavior-and-per-block-limits).
+- `eth_getTransactionByHash` returns only transactions in committed blocks. It never returns a pending transaction.
+- `latest`, `safe`, `finalized`, and `pending` all name the latest block. A block is final when it is committed, so there is no separate safe or finalized head.
+
+## Block fields
+
+Some block header fields are placeholders on `giga-testnet-1`. Indexers and light clients should not rely on them:
+
+- `parentHash`, `stateRoot`, `transactionsRoot`, and `receiptsRoot` are zero. Follow the chain by block number, not by `parentHash`.
+- `miner` is the zero address, and `extraData` is empty, so a header does not name its proposer.
+
+Blocks also carry `milliTimestamp`, a field that Ethereum blocks do not have. It is the block time in milliseconds. `timestamp` is in seconds, as on Ethereum, so several blocks share each `timestamp`.
+
+## Unsupported methods
+
+`eth_syncing` returns a not-supported error. `net_peerCount` and `eth_getRawTransactionByHash` do not exist. Health checks that call these methods fail, so check health with `eth_blockNumber` or `eth_chainId` instead. For the full list, see [RPC methods](/giga/rpc-methods).

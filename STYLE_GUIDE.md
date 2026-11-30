@@ -42,7 +42,6 @@ The Learn section contains general information about Sei and its ecosystem. This
 **Contents include:**
 
 - **Getting Started**: About Sei, user quickstart, chain info, token standards, gas, account linking
-- **Sei Giga Platform**: Overview, technical specs, and developer guide for Sei's next-generation architecture
 - **Core Architecture**: Consensus (Twin Turbo), parallel execution, and storage (SeiDB)
 - **Network Tools & Providers**: Wallets, RPC providers, block explorers, faucet, indexers
 - **Governance**: Overview, proposals, and staking
@@ -90,6 +89,17 @@ The Operate section covers topics related to running Sei infrastructure. This is
 
 - **Node Operations**: Overview, Seictl setup, statesync, snapshot sync, node types, troubleshooting, API configuration, validators, oracle price feeder
 - **Advanced Operations**: Configuration & monitoring, Giga SS Store migration, frozen nodes, technical reference
+
+### Sei Giga
+
+The Sei Giga tab covers Sei's next-generation architecture and the public Giga testnet. Its pages live in `giga/`.
+
+**Contents include:**
+
+- **Overview**: What Sei Giga is, the developer guide, and the technical specification
+- **Giga Testnet**: How to connect to `giga-testnet-1`, its RPC limits, and which RPC methods it serves
+
+The Giga testnet pages state the testnet build that they were checked against. When the testnet is upgraded, check the RPC limits and the RPC method list against the live RPC again.
 
 ## Style Guidelines
 

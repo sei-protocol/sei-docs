@@ -15,7 +15,19 @@ export const AddSeiButton = ({ network = 'mainnet', label = 'Add Sei to MetaMask
     blockExplorerUrls: ['https://testnet.seiscan.io']
   };
 
-  const chainParams = network === 'testnet' ? SEI_TESTNET_CHAIN_PARAMS : SEI_MAINNET_CHAIN_PARAMS;
+  const SEI_GIGA_TESTNET_CHAIN_PARAMS = {
+    chainId: '0x532',
+    chainName: 'Sei Giga Testnet',
+    rpcUrls: ['https://rpc.giga-testnet-1.platform.sei.io'],
+    nativeCurrency: { name: 'Sei', symbol: 'SEI', decimals: 18 }
+  };
+
+  const chainParams =
+    network === 'giga-testnet'
+      ? SEI_GIGA_TESTNET_CHAIN_PARAMS
+      : network === 'testnet'
+        ? SEI_TESTNET_CHAIN_PARAMS
+        : SEI_MAINNET_CHAIN_PARAMS;
 
   const [status, setStatus] = useState(null);
   const [isHovered, setIsHovered] = useState(false);
