@@ -310,14 +310,7 @@ curl http://localhost:26657/status | jq '.result.sync_info'
 
 **Common solutions:**
 
-1. **Increase the packet payload size** for large block processing:
-
-   ```toml
-   # In config.toml [p2p] section
-   max-packet-msg-payload-size = 1024000  # Increase from default 102400
-   ```
-
-2. **Optimize the mempool settings** in `config.toml`:
+1. **Optimize the mempool settings** in `config.toml`:
 
    ```toml
    # In [mempool] section
@@ -326,7 +319,7 @@ curl http://localhost:26657/status | jq '.result.sync_info'
    ttl-num-blocks = 5
    ```
 
-3. **If the node gets stuck at a specific height:**
+2. **If the node gets stuck at a specific height:**
    - Try restarting the node
    - If that does not help, perform a rollback
    - Consider taking a fresh snapshot
@@ -453,21 +446,17 @@ This means that you did not shut down the node properly. In that case, try to sh
 
 Then try the rollback steps again.
 
+### Rollback target below the FlatKV history floor
 
-
-### Rollback target below the FlatKV retained history floor
-
-On Giga Storage nodes, EVM state lives in a FlatKV store that only retains a bounded window of history (its retained snapshots plus WAL). A rollback can only reconstruct a target version that falls inside that window. If you ask to roll back to a version below the FlatKV retained history floor, the rollback is now refused up front, before any backend state is touched, so the store is left intact and still usable.
-
-The error wraps a "version unreachable" condition and advises using state sync instead. It looks like this:
+On a Giga Storage node, `seid rollback` can fail with an error like this:
 
 ```text
-flatkv cannot roll back to version [TARGET]: version unreachable: ...; use state sync instead
+failed to rollback to version: flatkv cannot roll back to version [TARGET]: seek snapshot for version [TARGET]: version unreachable: no snapshot found for target version [TARGET]; use state sync instead
 ```
 
-Because the target cannot be reconstructed from retained history, there is nothing to roll back to. Resync the node from a recent [snapshot](/node/snapshot) or with [state sync](/node/statesync) instead.
+The target height is below the oldest FlatKV snapshot that the node keeps, so FlatKV cannot rebuild it. Since v6.7.1, the node refuses the rollback before it changes any state, so you can restart the node at its current height. For details, see [Versions below the FlatKV history floor](/node/giga-storage-migration#versions-below-the-flatkv-history-floor).
 
-<Note>Historical read-only loads and exports below the same FlatKV history floor now fail with the same "version unreachable" error rather than panicking or serving approximate state. Reachable versions still succeed.</Note>
+To recover, resync the node from a recent [snapshot](/node/snapshot) or with [state sync](/node/statesync) instead of rolling back.
 
 ## HashVault app-hash equivocation panic
 
