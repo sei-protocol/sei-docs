@@ -59,6 +59,8 @@ npx skills add sei-ecosystem    # apps / integrations only
 
 Sei Testnet faucet: https://docs.sei.io/learn/faucet
 
+Dashboards for staking, governance, bridging, and live chain stats: https://dashboard.sei.io (Sei Mainnet) and https://testnet.dashboard.sei.io (Sei Testnet, with the faucet at https://testnet.dashboard.sei.io/faucet).
+
 For the full list of community and paid RPC providers, and for failover patterns, see [docs.sei.io/learn/rpc-providers](https://docs.sei.io/learn/rpc-providers).
 
 ## Default stack (opinionated)
