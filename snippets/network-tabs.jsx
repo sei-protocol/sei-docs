@@ -192,6 +192,17 @@ export const NetworkTabs = (props) => {
 											</a>
 										</div>
 									</div>
+
+									<div className='flex flex-col'>
+										<div className='text-neutral-600 dark:text-neutral-400 mb-1'>Dashboard:</div>
+										<div className='flex items-center justify-between'>
+											<span className='text-neutral-700 dark:text-neutral-300'>dashboard.sei.io</span>
+											<a href='https://dashboard.sei.io' target='_blank' rel='noopener noreferrer' className='text-neutral-700 hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-white flex items-center transition-colors'>
+												Visit
+												<ChevronRightIcon className='w-4 h-4 ml-1' />
+											</a>
+										</div>
+									</div>
 								</div>
 							</div>
 						</div>
@@ -239,6 +250,16 @@ export const NetworkTabs = (props) => {
 										<div className='flex items-center justify-between'>
 											<span className='text-neutral-700 dark:text-neutral-300'>testnet.seiscan.io</span>
 											<a href='https://testnet.seiscan.io' target='_blank' rel='noopener noreferrer' className='text-neutral-700 hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-white flex items-center transition-colors'>
+												Visit
+												<ChevronRightIcon className='w-4 h-4 ml-1' />
+											</a>
+										</div>
+									</div>
+									<div className='flex flex-col'>
+										<div className='text-neutral-600 dark:text-neutral-400 mb-1'>Dashboard:</div>
+										<div className='flex items-center justify-between'>
+											<span className='text-neutral-700 dark:text-neutral-300'>testnet.dashboard.sei.io</span>
+											<a href='https://testnet.dashboard.sei.io' target='_blank' rel='noopener noreferrer' className='text-neutral-700 hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-white flex items-center transition-colors'>
 												Visit
 												<ChevronRightIcon className='w-4 h-4 ml-1' />
 											</a>
