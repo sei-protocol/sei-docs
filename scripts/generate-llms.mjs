@@ -115,12 +115,12 @@ const SEI_LLMS_CONFIG = {
 			description: 'Announcements and technical deep dives'
 		},
 		{
-			title: 'Dashboard',
+			title: 'Sei Dashboard',
 			url: 'https://dashboard.sei.io',
 			description: 'Stake, vote on governance proposals, bridge, and transfer on Sei Mainnet, with live chain stats'
 		},
 		{
-			title: 'Testnet Dashboard',
+			title: 'Sei Testnet Dashboard',
 			url: 'https://testnet.dashboard.sei.io',
 			description: 'Faucet, staking, and governance on Sei Testnet'
 		}
