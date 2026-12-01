@@ -32,7 +32,7 @@ mint broken-links
 | ------------- | -------------------------------------------------------------------------------- |
 | `learn/`      | Protocol fundamentals, architecture, governance, resources                       |
 | `evm/`        | EVM smart contracts, precompiles, frontends, bridges, oracles, sei-js           |
-| `giga/`       | Sei Giga architecture, the Giga testnet, and its RPC limits and methods          |
+| `giga/`       | Sei Giga architecture and status, node operator notes, and the Giga testnet      |
 | `cosmos-sdk/` | Cosmos-SDK (deprecated per SIP-3 — kept for historical reference)               |
 | `node/`       | Running validator, RPC, statesync, and archive nodes                             |
 | `assets/`     | Images, brand assets, OG banners                                                 |

@@ -20,11 +20,11 @@ The environment around your contracts will change:
 Transaction ingress will initially route complete transactions to validator lanes. The later [Sedna](/giga/specs#sedna-private-dissemination) milestone will introduce coded symbol bundles. This page covers each change, plus the patterns that make the best use of Giga's parallel execution.
 
 <Info>
-  Sei Giga will roll out as [phased upgrades to the live network](/giga#how-will-sei-giga-ship). Sections about components that have not activated are forward-looking and subject to change. Statements about Ares v6.6, retired native Oracle queries, and IBC reflect the live network as of August 2026. To build on Sei today, start with the [EVM development guides](/evm/evm-general).
+  Sei Giga will roll out as [phased upgrades to the live network](/giga#how-will-sei-giga-ship). Sections about components that have not activated are forward-looking and subject to change. Statements about the Giga executor, FlatKV, retired Sei-native surfaces, and IBC reflect the live network as of December 2026. To build on Sei today, start with the [EVM development guides](/evm/evm-general).
 </Info>
 
 <Tip>
-  To try Giga now, use `giga-testnet-1`, the public Giga testnet. It is a separate, temporary test chain with EVM chain ID `1330`, and it is not Sei Testnet. For endpoints and setup, see [Connect to the Giga testnet](/giga/testnet). The testnet RPC has its own [limits](/giga/rpc-limits) and [method support](/giga/rpc-methods).
+  To try Giga now, use `giga-testnet-1`, an early Giga test network. It is a separate, temporary test chain with EVM chain ID `1330`, and it is not Sei Testnet. For endpoints, setup, and how it differs from Sei Testnet, see [Connect to the Giga testnet](/giga/testnet). The testnet RPC has its own [limits](/giga/rpc-limits) and [method support](/giga/rpc-methods).
 </Tip>
 
 ## What will stay the same
@@ -167,13 +167,17 @@ struct Position {
 
 The retired native Oracle precompile at `0x0000000000000000000000000000000000001008` is not a supported fallback. Its data-query methods revert. Use one of the third-party providers documented for Sei instead.
 
+Since v6.8, the `add*` methods of the pointer precompile at `0x000000000000000000000000000000000000100B` revert, so you cannot create new pointers. Pointers that already exist keep working.
+
+The Giga testnet has no Sei precompiles at all. A call to a Sei precompile address on `giga-testnet-1` returns no data, so a Solidity interface call to one reverts. For the other contract-level differences, such as the missing Multicall3 and CREATE2 deployers, see [How the Giga testnet differs](/giga/testnet#contracts).
+
 ## Prepare your app for Giga today
 
-- Build EVM-only. [SIP-3](/learn/sip-03-migration) consolidates Sei to an EVM-only stack ahead of Giga: CosmWasm no longer accepts new deployments. IBC is disabled in both directions: Proposals [116](https://seistream.app/proposals/116) and [120](https://seistream.app/proposals/120) disabled inbound transfers, and [121](https://seistream.app/proposals/121) disabled outbound transfers on July 31, 2026. Existing IBC balances can still move within Sei but can no longer be redeemed over IBC on their origin chain. For external data, use the providers documented for Sei: [API3](/evm/oracles/api3), [Chainlink](/evm/oracles/chainlink), [Pyth](/evm/oracles/pyth-network), and [RedStone](/evm/oracles/redstone).
+- Build EVM-only. [SIP-3](/learn/sip-03-migration) consolidates Sei to an EVM-only stack ahead of Giga: CosmWasm no longer accepts new deployments. IBC is disabled in both directions: Proposals [116](https://seistream.app/proposals/116) and [120](https://seistream.app/proposals/120) disabled inbound transfers, and [121](https://seistream.app/proposals/121) disabled outbound transfers on July 31, 2026. Existing IBC balances can still move within Sei but can no longer be redeemed over IBC on their origin chain. The v6.8 upgrade removed the oracle, tokenfactory, and vesting modules and retired pointer creation. For external data, use the providers documented for Sei: [API3](/evm/oracles/api3), [Chainlink](/evm/oracles/chainlink), [Pyth](/evm/oracles/pyth-network), and [RedStone](/evm/oracles/redstone).
 - Audit for hot slots. Per-user state isolation is the single most effective change for parallel throughput. The first Ares phase went live with the mandatory Sei Mainnet v6.6 upgrade on August 4, 2026. Broader Ares work continues in later releases.
 - Classify your confirmation flows. Decide which flows only need the fixed order, which act on an execution receipt, and which wait for state attestation. The three-stage model will then need only a configuration change, not a redesign.
 - Remove fragile dependencies. Anything that relies on `eth_getProof` and state roots ([not supported on Sei](/evm/evm-parity/evm-compatibility#proof-verification)), `PREVRANDAO` randomness, blob transactions, or watching the public mempool will need a plan.
-- Test on the Giga testnet. Deploy to [`giga-testnet-1`](/giga/testnet) to see how your dApp handles fast blocks, the [RPC limits](/giga/rpc-limits), and the missing [RPC methods](/giga/rpc-methods).
+- Test on the Giga testnet. Deploy to [`giga-testnet-1`](/giga/testnet) to see how your dApp handles fast blocks, the [RPC limits](/giga/rpc-limits), and the missing [RPC methods](/giga/rpc-methods). Compile for the Prague EVM, and expect no Sei precompiles, no Multicall3, and no CREATE2 deployer there.
 - Do not wait for a "Giga chain" to deploy on. Giga will arrive on the network where you are already deployed. The Giga testnet is a separate chain for testing only. Standard EVM contracts that do not depend on retired Sei-native surfaces are designed to carry over without redeployment.
 
 ## Related
@@ -190,4 +194,4 @@ The retired native Oracle precompile at `0x0000000000000000000000000000000000001
   **Disclaimer:** The roadmap is subject to change based on development progress, market feedback, and other factors. Actual timelines, figures, and outcomes may vary.
 </Warning>
 
-_Last updated August 2026, based on the Giga whitepaper v2.0 (June 29, 2026), the sei-chain v6.6 release, and the Sei Mainnet v6.6 activation._
+_Last updated December 2026, based on the Giga whitepaper v2.0 (June 29, 2026), the sei-chain v6.8 release, and `giga-testnet-1` at build `7414b3c`._

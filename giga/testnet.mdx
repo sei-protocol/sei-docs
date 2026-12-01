@@ -1,13 +1,15 @@
 ---
 title: 'Connect to the Sei Giga Testnet'
 sidebarTitle: 'Connect to the Testnet'
-description: 'Connect to giga-testnet-1, the public Sei Giga testnet: EVM chain ID 1330, RPC and WebSocket endpoints, the faucet, and how it differs from Sei Testnet.'
-keywords: ['sei giga testnet', 'giga-testnet-1', 'chain id 1330', 'giga rpc endpoint', 'giga faucet', 'autobahn testnet', 'evm-only']
+description: 'Connect to giga-testnet-1, the Giga testnet: chain ID 1330, RPC and WebSocket endpoints, the faucet, and how it differs from Sei Testnet.'
+keywords: ['sei giga testnet', 'giga-testnet-1', 'chain id 1330', 'giga rpc endpoint', 'giga faucet', 'autobahn', 'evm-only', 'multicall3', 'prevrandao']
 ---
 
 import { AddSeiButton } from '/snippets/add-sei-button.jsx';
 
-`giga-testnet-1` is the public Sei Giga testnet. It runs [Autobahn consensus](/giga#autobahn-consensus) and Giga's EVM-only execution stack. Use it to try your contracts, dApps, and indexers on Giga.
+`giga-testnet-1` is the Giga testnet. It runs [Autobahn consensus](/giga#autobahn-consensus) and Giga's EVM-only execution stack. Use it to try your contracts, dApps, and indexers on Giga.
+
+The Giga testnet is an early network for builders. The [official roadmap](https://giga.seilabs.io) still lists the Autobahn testnet milestone, with its 200,000 TPS target, as coming soon. Performance on `giga-testnet-1` does not reflect that target.
 
 The Giga testnet is a separate chain. It is not [Sei Testnet](/learn/dev-chains#testnet). It has its own chain ID, and accounts, balances, and contracts on one network do not exist on the other.
 
@@ -82,6 +84,8 @@ The [Sei Testnet faucet](/learn/faucet) does not fund Giga testnet addresses.
     ```
 
     The example uses top-level `await`, so run it as a `.mts` file with `npx tsx giga-testnet.mts`.
+
+    The chain definition has no `contracts.multicall3` entry, because the Giga testnet has no [Multicall3 contract](#contracts). viem's `multicall` action fails on this chain, so make individual `readContract` calls instead.
   </Tab>
   <Tab title="ethers">
     ```typescript title="giga-testnet.mts"
@@ -100,7 +104,7 @@ The [Sei Testnet faucet](/learn/faucet) does not fund Giga testnet addresses.
 
     ```typescript title="hardhat.config.ts"
     networks: {
-      // Sei Giga testnet
+      // Giga testnet
       seigigatestnet: {
         type: 'http',
         chainType: 'l1',
@@ -124,18 +128,37 @@ The [Sei Testnet faucet](/learn/faucet) does not fund Giga testnet addresses.
       --private-key "$PRIVATE_KEY" \
       --broadcast
     ```
+
+    A `forge script` that deploys with a salt, such as `new Counter{salt: salt}()`, sends its transaction through the CREATE2 deployer at `0x4e59b44847b379578588920cA78FbF26c0B4956C`. That contract does not exist on the Giga testnet, so deploy without a salt.
   </Tab>
 </Tabs>
 
 ## How the Giga testnet differs from Sei Testnet
 
+### RPC and data
+
 - **EVM JSON-RPC only.** There are no Cosmos RPC, REST, or gRPC endpoints, and no `sei_*` JSON-RPC methods. Some standard Ethereum methods are missing too. [RPC methods](/giga/rpc-methods) lists what the RPC serves.
 - **RPC limits.** Batches, log queries, gas estimation, filters, and subscriptions have caps that you can reach in your first session. [RPC limits](/giga/rpc-limits) lists each cap and the error that you get past it.
 - **Recent history only.** The RPC keeps a rolling window of recent blocks. It cannot return blocks, receipts, logs, or state from before that window. See [History](/giga/rpc-limits#history).
 - **Pending nonces.** `eth_getTransactionCount` with the `pending` tag returns the committed nonce. Track nonces in your client when you send several transactions in a row. See [Nonces and pending state](/giga/rpc-limits#nonces-and-pending-state).
-- **Fees.** Read gas prices from `eth_gasPrice` and `eth_maxPriorityFeePerGas`. Do not reuse values from Sei Mainnet or Sei Testnet, because the fee parameters differ.
-- **Validators.** The validator set is fixed at genesis, and there is no staking on `giga-testnet-1`.
-- **Sei precompiles.** Not every Sei precompile is available on `giga-testnet-1`. Test each precompile call before you depend on it.
+- **Block fields.** `logsBloom` is always zero, even in blocks that have logs, so do not skip blocks based on their bloom filter. `parentHash` and the state, transaction, and receipt roots are zero too. See [Block fields](/giga/rpc-limits#block-fields).
+
+### Transactions and fees
+
+- **Fees.** The base fee is always 0, and the node refuses a transaction whose effective gas price is below 1 gwei. For an EIP-1559 transaction, the effective gas price is therefore the priority fee, so set `maxPriorityFeePerGas` to at least 1 gwei. `eth_maxPriorityFeePerGas` returns 1 gwei and `eth_gasPrice` returns 1.1 gwei, so default wallet and library fee settings work. Do not reuse fee settings from Sei Mainnet or Sei Testnet.
+- **Transaction types.** The node accepts legacy transactions with EIP-155 replay protection, and EIP-2930, EIP-1559, and EIP-7702 transactions. It refuses unprotected (pre-EIP-155) transactions and blob (EIP-4844) transactions.
+- **Gas limits.** A transaction can declare up to 50,000,000 gas, but `eth_estimateGas` stops at 10,000,000. Each block admits transactions only until their declared gas limits add up to 50,000,000. See [Transactions and gas](/giga/rpc-limits#transactions-and-gas).
+
+### Contracts
+
+- **No Sei precompiles.** The Sei precompiles, such as staking at `0x0000000000000000000000000000000000001005` and governance at `0x0000000000000000000000000000000000001006`, do not exist on `giga-testnet-1`. A call to one of their addresses reaches an empty account, so it succeeds and returns no data. A Solidity interface call to one reverts when it decodes the empty result. The standard Ethereum precompiles at `0x01` through `0x11` are available.
+- **No preinstalled contracts.** Multicall3, the CREATE2 deployers (Arachnid's deterministic deployment proxy and ERC-2470), CreateX, Permit2, and the ERC-4337 EntryPoint are not deployed. The keyless, pre-EIP-155 transactions that place these contracts at their usual addresses are refused, so you cannot add them there yourself. Tools that batch reads through Multicall3 or deploy through a CREATE2 factory fail, so make individual calls and deploy without a salt.
+- **EVM version.** Like Sei Mainnet, the Giga testnet runs the Prague rules without blob transactions. solc 0.8.31 and later compile for Osaka by default, so set `evmVersion` to `prague`. Bytecode that uses Osaka's `CLZ` opcode fails on the Giga testnet.
+- **Randomness and block hashes.** `block.prevrandao` is derived from the block timestamp in seconds, so anyone can predict it, and every block in the same second shares it. `blockhash` returns a hash only for the parent block, and zero for older blocks. Do not use either one as a source of randomness.
+
+### Network
+
+- **Validators and governance.** The validator set is fixed at genesis. There is no staking or on-chain governance on `giga-testnet-1`.
 
 <Info>If the RPC or the faucet does not respond, try again later. You can also ask for help in the [Sei Tech Chat](https://t.me/+KZdhZ1eE-G01NmZk) on Telegram.</Info>
 

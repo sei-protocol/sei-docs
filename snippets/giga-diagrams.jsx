@@ -213,12 +213,12 @@ export const GigaRoadmapTrack = () => {
           <rect x={296} y={140} width={9} height={9} rx={2} fill={done} />
           <text x={311} y={148.5} fontSize="10" fill={ink} fillOpacity="0.7">complete</text>
           <rect x={386} y={140} width={9} height={9} rx={2} fill={prog} fillOpacity="0.9" />
-          <text x={401} y={148.5} fontSize="10" fill={ink} fillOpacity="0.7">in progress (August 2026)</text>
-          <rect x={536} y={140} width={9} height={9} rx={2} fill="none" stroke={ink} strokeOpacity="0.5" />
-          <text x={551} y={148.5} fontSize="10" fill={ink} fillOpacity="0.7">coming soon</text>
+          <text x={401} y={148.5} fontSize="10" fill={ink} fillOpacity="0.7">in progress (December 2026)</text>
+          <rect x={556} y={140} width={9} height={9} rx={2} fill="none" stroke={ink} strokeOpacity="0.5" />
+          <text x={571} y={148.5} fontSize="10" fill={ink} fillOpacity="0.7">coming soon</text>
         </svg>
       </div>
-      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">The eleven roadmap milestones from giga.seilabs.io. Ares is the default execution path on upgraded v6.6 nodes, Eidos migration remains phased, and the Autobahn testnet is next.</div>
+      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">The eleven roadmap milestones from giga.seilabs.io. Ares has been the default execution path since v6.6, Sei Mainnet moved its EVM state to FlatKV in October 2026, and the Autobahn testnet milestone is next.</div>
     </div>
   );
 };

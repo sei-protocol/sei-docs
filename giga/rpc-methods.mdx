@@ -1,7 +1,7 @@
 ---
 title: 'Sei Giga Testnet RPC Methods'
 sidebarTitle: 'RPC Methods'
-description: 'Which JSON-RPC methods the Sei Giga testnet serves, which return a not-supported error, and which are missing, checked against the live RPC and sei-chain.'
+description: 'Which JSON-RPC methods the Giga testnet serves, which return a not-supported error, and which are missing, checked against the live RPC and sei-chain.'
 keywords: ['giga rpc methods', 'giga-testnet-1', 'json-rpc support', 'eth_syncing', 'net_peercount', 'eth_getrawtransactionbyhash', 'debug_traceblockbynumber']
 ---
 
@@ -12,7 +12,7 @@ The Giga testnet RPC at `https://rpc.giga-testnet-1.platform.sei.io` serves part
 - **Missing**: the RPC does not have the method. A call fails with code `-32601` and the message `the method <name> does not exist/is not available`.
 
 <Note>
-  This list was checked against calls to `giga-testnet-1` on November 30, 2026, and against [`giga/evmonly/rpc`](https://github.com/sei-protocol/sei-chain/tree/7414b3c2dc3c72f65699226810685b8ccd318445/giga/evmonly/rpc) at build `7414b3c`, which the testnet runs. It can change when the testnet is upgraded.
+  This list was checked against calls to `giga-testnet-1` on November 30 and December 1, 2026, and against [`giga/evmonly/rpc`](https://github.com/sei-protocol/sei-chain/tree/7414b3c2dc3c72f65699226810685b8ccd318445/giga/evmonly/rpc) at build `7414b3c`, which the testnet runs. Every error message in the tables comes from a live call. The list can change when the testnet is upgraded or reset.
 </Note>
 
 ## Served methods
@@ -23,8 +23,8 @@ The Giga testnet RPC at `https://rpc.giga-testnet-1.platform.sei.io` serves part
 | --- | --- |
 | `eth_chainId` | Returns `0x532` (1330) |
 | `eth_blockNumber` | |
-| `eth_gasPrice` | |
-| `eth_maxPriorityFeePerGas` | |
+| `eth_gasPrice` | Returns 1.1 gwei, 10% above the 1 gwei minimum. See [Transactions and gas](/giga/rpc-limits#transactions-and-gas) |
+| `eth_maxPriorityFeePerGas` | Returns 1 gwei. The base fee is always 0 |
 | `eth_feeHistory` | Up to 1,024 blocks per request |
 | `net_version` | Returns `1330` |
 | `web3_clientVersion` | Returns `Sei/<build>/<os>-<arch>/<go version>` |
@@ -33,7 +33,7 @@ The Giga testnet RPC at `https://rpc.giga-testnet-1.platform.sei.io` serves part
 
 | Method | Notes |
 | --- | --- |
-| `eth_getBlockByNumber` | `latest`, `safe`, `finalized`, and `pending` return the latest block |
+| `eth_getBlockByNumber` | `latest`, `safe`, `finalized`, and `pending` return the latest block. `earliest` returns `null` |
 | `eth_getBlockByHash` | |
 | `eth_getBlockReceipts` | |
 | `eth_getBlockTransactionCountByNumber` | |
@@ -137,6 +137,8 @@ These methods fail with code `-32601`.
 - **Health checks.** Call `eth_blockNumber` or `eth_chainId` instead of `net_peerCount`, `net_listening`, or `eth_syncing`.
 - **Raw transactions.** Keep the signed raw transaction in your client when you send it, because the RPC cannot return it later.
 - **Pending transactions.** Poll `eth_getTransactionReceipt` until the receipt appears. The RPC has no pending pool to query.
+- **The oldest kept block.** `eth_getBlockByNumber` with `earliest` returns `null`. Query `eth_getLogs` for a block before the [history window](/giga/rpc-limits#history), and read the earliest available block from the error.
+- **Batched reads.** The Giga testnet has no Multicall3 contract. Send reads as a JSON-RPC batch of up to 100 requests instead. In viem, set `http(url, { batch: { batchSize: 100 } })`.
 - **Parity-style traces.** Call `debug_traceBlockByNumber` or `debug_traceTransaction` with `flatCallTracer`.
 - **Signing.** Sign transactions in your wallet or client library, and send them with `eth_sendRawTransaction`.
 - **Sei addresses.** `giga-testnet-1` is EVM-only. Use `0x` addresses. The `sei_*` address methods do not apply.
