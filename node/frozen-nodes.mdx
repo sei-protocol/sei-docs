@@ -23,6 +23,17 @@ From startup, freeze mode changes the node like this:
 
 Each frozen node covers the heights up to its own upgrade. To serve the full history of a network, run one frozen node for each upgrade, and a live node on the current release for the heights after the last upgrade. Freeze mode first shipped in v6.6.3. The oldest frozen node therefore runs v6.6 and serves every height below the v6.7 upgrade height that its data holds.
 
+### History that v6.8 nodes do not serve
+
+The v6.8 upgrade deletes the retired `feegrant`, `oracle`, `tokenfactory`, `capability`, `ibc`, and `transfer` stores. A v6.8 node answers a query for any of them, at any height, with `no such store: <name>`. On Sei Mainnet, the upgrade also rewrites the four passed IBC `ClientUpdateProposal` records (proposals 52, 81, 100, and 119) as `TextProposal`s that keep only their title and description. A v6.8 node cannot answer gov queries for those proposals at heights below the upgrade.
+
+A v6.8 node also runs `debug_trace*` and `eth_call` at heights below the v6.8 upgrade with the current precompiles. Send those requests to the frozen node that serves the height.
+
+Each frozen node serves the heights below its own upgrade height:
+
+- The frozen node that runs v6.7.5 serves the heights from the `v6.7` upgrade up to the `v6.8` upgrade. This includes `feegrant`, `oracle`, and `tokenfactory` state and the original IBC proposals.
+- The frozen node that runs v6.6.4 serves the heights below the `v6.7` upgrade. It is the only release that serves IBC queries.
+
 ## Freeze heights
 
 Set `freeze-height` to the upgrade height. Run the latest patch of the release that the upgrade replaced.
@@ -30,19 +41,24 @@ Set `freeze-height` to the upgrade height. Run the latest patch of the release t
 | Network | Upgrade | `freeze-height` | Last height served | Frozen node release |
 | --- | --- | --- | --- | --- |
 | Sei Mainnet (`pacific-1`) | `v6.7` | `236450000` | `236449999` | v6.6.4 |
+| Sei Mainnet (`pacific-1`) | `v6.8` | `245131382` | `245131381` | v6.7.5 |
 | Sei Testnet (`atlantic-2`) | `v6.7` | `273966500` | `273966499` | v6.6.4 |
+| Sei Testnet (`atlantic-2`) | `v6.8` | `282577035` | `282577034` | v6.7.5 |
 
-Your live node serves the heights from the freeze height on.
+Your live node serves the heights from the latest freeze height on.
 
 <Warning>
-  Use v6.6.4 or a later v6.6 patch. On v6.6.3, the EVM RPC servers do not start again after the process restarts, because a frozen node executes no block that would start them.
+  For the `v6.7` upgrade, use v6.6.4 or a later v6.6 patch. For the `v6.8` upgrade, use v6.7.2 or a later v6.7 patch. On v6.6.3, v6.7.0, and v6.7.1, the EVM RPC servers do not start again after the process restarts, because a frozen node executes no block that would start them.
 </Warning>
 
-To read upgrade heights from the chain, query the upgrade module. The first command returns the height at which `v6.7` was applied on Sei Mainnet. For Sei Testnet, use `https://rest-testnet.sei-apis.com`. The second command returns the name and height of the next scheduled upgrade, or `no upgrade scheduled`.
+To read upgrade heights from the chain, query the upgrade module. The first two commands return the heights at which `v6.7` and `v6.8` were applied on Sei Mainnet. For Sei Testnet, use `https://rest-testnet.sei-apis.com`. The last command returns the name and height of the next scheduled upgrade, or `no upgrade scheduled`.
 
 ```bash
 curl -s https://rest.sei-apis.com/cosmos/upgrade/v1beta1/applied_plan/v6.7 | jq -r .height
 # 236450000
+
+curl -s https://rest.sei-apis.com/cosmos/upgrade/v1beta1/applied_plan/v6.8 | jq -r .height
+# 245131382
 
 seid query upgrade plan
 ```
@@ -61,11 +77,11 @@ You need:
   Take the copy before the chain reaches the upgrade height. A node saves each block before it executes it, so a node that halted at the upgrade height already holds the upgrade block. With that block in its block store, the node refuses to start with that `freeze-height`. After the chain has passed the upgrade height, you can build a frozen node only from data below that height, such as a backup.
 </Danger>
 
-Both networks are past the v6.7 freeze height. To build a v6.7 frozen node now, start from a backup of an archive node taken below the freeze height, or from a provider's full-history archive snapshot taken below it. Providers refresh their snapshots regularly, so their current snapshots are usually above the freeze height. Check the height of a snapshot before you download it. The first step below explains how to start from a snapshot.
+Both networks are past the `v6.7` and `v6.8` freeze heights. To build one of these frozen nodes now, start from a backup of an archive node taken below its freeze height, or from a provider's full-history archive snapshot taken below it. Providers refresh their snapshots regularly, so their current snapshots are usually above the freeze height. Check the height of a snapshot before you download it. The first step below explains how to start from a snapshot.
 
 ## Set up a frozen node
 
-These steps use the Sei Mainnet values for the v6.7 upgrade. For Sei Testnet, use the values in [Freeze heights](#freeze-heights).
+These steps use the Sei Mainnet values for the `v6.7` upgrade. For the `v6.8` upgrade or for Sei Testnet, use the values in [Freeze heights](#freeze-heights).
 
 <Steps>
 
@@ -110,7 +126,7 @@ rm -f $HOME/.sei/config/node_key.json $HOME/.sei/config/priv_validator_key.json
 
 <Step title="Install the outgoing release">
 
-Install v6.6.4 on the new host. Do not start `seid` yet.
+Install v6.6.4 on the new host. Do not start `seid` yet. For the `v6.8` upgrade, install v6.7.5 instead, with `VERSION=v6.7.5` or `git checkout v6.7.5`.
 
 <Tabs>
   <Tab title="Prebuilt binary">
@@ -125,7 +141,7 @@ Install v6.6.4 on the new host. Do not start `seid` yet.
       && sudo install -m 0755 seid /usr/local/bin/seid
     ```
 
-    The v6.6.4 release has a prebuilt binary for Linux x86_64 only.
+    The v6.6.4 release has a prebuilt binary for Linux x86_64 only. The v6.7.5 release also has a Linux arm64 binary, `sei-chain_6.7.5_linux_arm64.tar.gz`.
   </Tab>
 
   <Tab title="Build from source">
@@ -136,7 +152,7 @@ Install v6.6.4 on the new host. Do not start `seid` yet.
     make install
     ```
 
-    Build with the Go version in the release's `go.mod`, which is Go 1.25.6 for v6.6.4.
+    Build with the Go version in the release's `go.mod`, which is Go 1.25.6 for v6.6.4 and v6.7.5. Go 1.27 cannot build these releases.
   </Tab>
 </Tabs>
 
@@ -272,16 +288,17 @@ git checkout <release-tag>
 make build-frozen-rpc-router
 ```
 
-Pass the live node with `--live-node`, and pass each frozen node with a `--frozen-node <freeze-height>=<address>` flag. In this Sei Mainnet example, the router runs on the live node's host. Move the live node's EVM HTTP port to `9545` with `http_port` under `[evm]` in `app.toml`, so that the router can listen on `8545`. The frozen node runs on its own host.
+Pass the live node with `--live-node`, and pass each frozen node with a `--frozen-node <freeze-height>=<address>` flag. In this Sei Mainnet example, the router runs on the live node's host. Move the live node's EVM HTTP port to `9545` with `http_port` under `[evm]` in `app.toml`, so that the router can listen on `8545`. Each frozen node runs on its own host.
 
 ```bash
 ./build/frozen-rpc-router \
   --listen-address 127.0.0.1:8545 \
   --live-node localhost:9545 \
-  --frozen-node 236450000=10.0.0.12:8545
+  --frozen-node 236450000=10.0.0.12:8545 \
+  --frozen-node 245131382=10.0.0.13:8545
 ```
 
-Each freeze height is an exclusive boundary. The router sends heights up to `236449999` to the frozen node, and it sends `236450000` and later to the live node. When you add a frozen node for a later upgrade, add one more `--frozen-node` flag. Each frozen node then serves the heights from the previous freeze height up to its own.
+Each freeze height is an exclusive boundary. The router sends heights up to `236449999` to the v6.6.4 frozen node, and heights from `236450000` to `245131381` to the v6.7.5 frozen node. It sends `245131382` and later to the live node. When you add a frozen node for a later upgrade, add one more `--frozen-node` flag. Each frozen node then serves the heights from the previous freeze height up to its own.
 
 The `Sei-RPC-Route` response header shows which backend answered:
 

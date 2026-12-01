@@ -110,6 +110,35 @@ const unwatch = client.watchEvent({
 
 - Sei has instant finality, so every block emitted over WebSocket is already final. You do not need to wait for more confirmations before you act on an event.
 - Sei does not support `newPendingTransactions` subscriptions. You can subscribe only to `newHeads` and `logs`.
+- `newHeads` notifications include a `milliTimestamp` field next to `timestamp`. It holds the block time in Unix milliseconds, as a hex quantity. Sei commits blocks faster than once a second, so `timestamp`, which counts whole seconds, repeats across consecutive blocks. Don't use `milliTimestamp` to identify a block; use `number` or `hash`.
+
+## `logs` subscription behavior
+
+A `logs` subscription polls for matching logs from a cursor that is fixed when the subscription is created. Where that cursor starts depends on the filter's `fromBlock`:
+
+- A numeric `fromBlock` is used as given. A `fromBlock` in the past makes the subscription's first poll return that history. A numeric `fromBlock` above 0 that is below the earliest available (non-pruned) block is rejected when the subscription is created, with an error such as `requested fromBlock 1 is before earliest available block 2`. A `fromBlock` of 0 (or `earliest`) is never rejected. Without a tag `toBlock`, it polls from the earliest block the node still has.
+- An omitted or tag `fromBlock` (such as `latest`, `safe`, `finalized`, or `pending`) starts the cursor at the block after the head at creation time, so the subscription delivers only logs from later blocks and never replays the block that was the head when it was created.
+- A `fromBlock` of 0 paired with a tag `toBlock` — what `ethclient` sends for an open-ended query — is treated as an omitted `fromBlock`, so the subscription starts after the head rather than resolving to the current latest block.
+
+The node polls each `logs` subscription every 5 seconds, so matching logs arrive in batches. Each poll scans from the cursor to the head (or to a numeric `toBlock` below the head), covering at most `max_blocks_for_log` blocks per poll; any remaining blocks are returned by later polls. A tag `toBlock` such as `latest` follows the head and never ends the subscription.
+
+Subscription polls skip the admission checks that `eth_getLogs`, `eth_getFilterLogs`, and `eth_getFilterChanges` use, so a subscription never receives a `-32005` error. A poll can still fail when the node is overloaded, and that ends the subscription. A historical `fromBlock` makes each poll scan up to `max_blocks_for_log` blocks until the subscription catches up with the head.
+
+### Error notifications
+
+When a poll fails, the subscription sends a notification containing a JSON object in place of logs:
+
+```json
+{ "error": "<message>" }
+```
+
+If a poll reaches a block whose matching logs alone exceed the node's log caps, that single poll fails, but the subscription continues past the block instead of wedging on it. In that case the error notification also includes the skipped block's number:
+
+```json
+{ "error": "logs of block 42 skipped: query matches too many logs: result exceeds the maximum of 10000 logs; narrow the block range or filter criteria", "blockNumber": "0x2a" }
+```
+
+After any other error notification, the node stops polling for that subscription and sends nothing more. To keep receiving logs, unsubscribe and subscribe again.
 
 ## Frame size and concurrency limits
 

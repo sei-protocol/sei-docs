@@ -52,18 +52,18 @@ Standard EVM tools (viem, wagmi, ethers, Foundry, and Hardhat) work on Sei for a
 
 | Feature | Sei status | Notes |
 | --- | --- | --- |
-| `eth_getLogs` | Supported with differences | A query fails when it matches more than 10,000 logs (`max_log_no_block`) or about 64 MiB of log data (`max_log_bytes`). The query does not return partial results. Narrow the block range or the filters, then try again. [See Filter and subscription limits.](/evm/reference#filter-and-subscription-limits) |
-| Filter lifecycle (`eth_newFilter`, `eth_getFilterChanges`, `eth_getFilterLogs`, `eth_uninstallFilter`) | Supported | |
+| `eth_getLogs` | Supported with differences | A query fails when it matches more than 10,000 logs (`max_log_no_block`) or about 64 MiB of log data (`max_log_bytes`). The query does not return partial results. Narrow the block range or the filters, then try again. A range or block hash older than the node's earliest retained receipts fails with JSON-RPC error `-32000`. Ranges over 100 blocks are rate-limited. When the node is busy or that rate limit is reached, the query fails with JSON-RPC error `-32005`; retry it after a short delay. [See Filter and subscription limits.](/evm/reference#filter-and-subscription-limits) |
+| Filter lifecycle (`eth_newFilter`, `eth_getFilterChanges`, `eth_getFilterLogs`, `eth_uninstallFilter`) | Supported with differences | `eth_getFilterLogs` and `eth_getFilterChanges` share the rate limit for ranges over 100 blocks with `eth_getLogs`. When that limit is reached, `eth_getFilterLogs` fails with `-32005`, and a filter poll scans only the next 100 blocks so it keeps advancing. When the node is busy, a poll fails with `-32005`, and the next poll covers the same blocks. |
 | WebSocket subscriptions (`eth_subscribe`) | Supported | [See WebSocket Connections.](/evm/evm-parity/websocket) |
 
 ## Execution and simulation
 
 | Feature | Sei status | Notes |
 | --- | --- | --- |
-| `eth_call` | Supported | |
+| `eth_call` | Supported with differences | At heights before the v6.8 upgrade (block 245131382 on Sei Mainnet, 282577035 on Sei Testnet), a call runs the v6.8 precompiles. A result that depends on a precompile can differ from what happened at that height. |
 | `eth_estimateGas` | Supported | |
-| `debug_traceTransaction` | Supported | |
-| Block-level tracing | Supported | |
+| `debug_traceTransaction` | Supported with differences | A trace of a transaction from before the v6.8 upgrade runs the v6.8 precompiles. Calls into precompiles can trace differently from the original execution. |
+| Block-level tracing | Supported with differences | A trace of a block from before the v6.8 upgrade runs the v6.8 precompiles. Calls into precompiles can trace differently from the original execution. |
 
 ## Signing
 
@@ -100,9 +100,10 @@ These features are specific to Sei and have no standard Ethereum equivalent. The
 
 | Feature | Notes |
 | --- | --- |
-| Sei precompiles (staking, governance, distribution, P256, JSON, Solo, pointers, and the CosmWasm bridge) | EVM contracts at deterministic addresses. `@sei-js/precompiles` exports the ABIs and contract addresses for use with any standard EVM library. It does not export the retired Oracle and disabled IBC precompiles. |
-| Pointer contracts (CW20 ↔ ERC-20, CW721 ↔ ERC-721, CW1155 ↔ ERC-1155) | Bridge between CosmWasm and EVM token standards. Standard ERC interfaces work with pointer contracts. To look up a pointer, use `POINTERVIEW_PRECOMPILE_ADDRESS` (`0x…100A`). To register a pointer, use `POINTER_PRECOMPILE_ADDRESS` (`0x…100B`). |
+| Sei precompiles (staking, governance, distribution, P256, JSON, Solo, pointer view, and the CosmWasm bridge) | EVM contracts at deterministic addresses. `@sei-js/precompiles` exports the ABIs and contract addresses for use with any standard EVM library. It does not export the retired Oracle and disabled IBC precompiles. |
+| Pointer contracts (CW20 ↔ ERC-20, CW721 ↔ ERC-721, CW1155 ↔ ERC-1155) | Bridge between CosmWasm and EVM token standards. Standard ERC interfaces work with pointers that already exist. Since v6.8.0, you can't create pointers. The pointer precompile at `0x000000000000000000000000000000000000100B` (`POINTER_PRECOMPILE_ADDRESS`) reverts every call to its `add*` methods with `pointer precompile is retired; EVM pointer creation is disabled`. To look up an existing pointer, use the pointer view precompile at `0x000000000000000000000000000000000000100A` (`POINTERVIEW_PRECOMPILE_ADDRESS`). |
 | Native address association (EVM ↔ Cosmos address) | Links an EVM address and a Cosmos address for the same account. Some Sei-native flows require this association first. |
+| `milliTimestamp` block-header field | A BEP-520-compatible block header field that `eth_getBlockByHash`, `eth_getBlockByNumber`, and `eth_subscribe("newHeads")` return next to `timestamp`. It holds the block time in Unix milliseconds, as a hex quantity. Sei commits blocks faster than once a second, so `timestamp`, which counts whole seconds, repeats across consecutive blocks. `milliTimestamp` isn't guaranteed to be unique per block, so don't use it as a block identifier. The synthetic genesis block returns `0x0`. |
 
 ## Unsupported RPC methods
 
