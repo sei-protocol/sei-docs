@@ -1,23 +1,56 @@
 ---
-title: 'Swagger API Documentation'
+title: 'REST API configuration'
 sidebarTitle: 'API configuration'
-description: 'Learn how to enable and access Swagger API documentation for your Sei node. Configure the swagger endpoint in app.toml and view interactive API docs.'
-keywords: ['swagger', 'api documentation', 'sei node api', 'swagger endpoint', 'api docs', 'node configuration']
+description: 'Configure the REST API server that a Sei node runs on port 1317 with the [api] section of app.toml, and query it with the standard Cosmos SDK REST paths.'
+keywords: ['rest api', 'api configuration', 'sei node api', 'port 1317', 'app.toml', 'swagger', 'node configuration']
 ---
 
-## Swagger docs endpoint
+A `seid` node can run a REST API server. It serves the Cosmos SDK query and transaction services over HTTP on port `1317`. You configure it in the `[api]` section of `app.toml`.
 
-To enable the Swagger docs endpoint, set `api.swagger` to true in the `app.toml` file:
+<Note>
+  Since v6.8.0, the node does not serve Swagger UI or an OpenAPI spec. It also does not run the gRPC (`9090`) or gRPC-Web (`9091`) servers. The REST API serves the same query services at the same paths. `seid` ignores a leftover `swagger` key in `[api]`, so you can delete it.
+</Note>
 
-```toml
+## Configure the API server
 
+`seid init` writes these defaults to the `[api]` section of `app.toml`:
+
+```toml app.toml
 [api]
-
-# Swagger defines if swagger documentation should automatically be registered.
-
-swagger = true
+enable = true
+address = "tcp://0.0.0.0:1317"
+max-open-connections = 1000
+rpc-read-timeout = 10
+rpc-write-timeout = 0
+rpc-max-body-bytes = 1000000
+enabled-unsafe-cors = false
 ```
 
-After you restart the node, the Swagger docs are available at `http://<node-ip>:<port>/swagger/` (for example, `http://localhost:1317/swagger/`).
+| Key | Default | Description |
+| --- | --- | --- |
+| `enable` | `true` | Starts the REST API server. |
+| `address` | `tcp://0.0.0.0:1317` | Address and port that the server listens on. |
+| `max-open-connections` | `1000` | Maximum number of simultaneous connections. `0` means no limit. |
+| `rpc-read-timeout` | `10` | Read timeout, in seconds. |
+| `rpc-write-timeout` | `0` | Write timeout, in seconds. `0` means no timeout. |
+| `rpc-max-body-bytes` | `1000000` | Maximum request body size, in bytes. |
+| `enabled-unsafe-cors` | `false` | Accepts cross-origin requests from any origin. Keep it `false` on public nodes. |
 
-The default API port is `1317`. Make sure that the API server is enabled: set `enable = true` in the `[api]` section of your `app.toml`.
+Restart `seid` after you change these settings.
+
+## Query the API
+
+The API uses the standard Cosmos SDK REST paths. For example:
+
+```bash
+# Node information
+curl -s http://localhost:1317/cosmos/base/tendermint/v1beta1/node_info
+
+# Account balances
+curl -s http://localhost:1317/cosmos/bank/v1beta1/balances/<sei1-address>
+
+# Transaction by hash
+curl -s http://localhost:1317/cosmos/tx/v1beta1/txs/<tx-hash>
+```
+
+To broadcast a signed transaction, send it to `POST /cosmos/tx/v1beta1/txs`. You can also use the Tendermint RPC `broadcast_tx_sync` method on port `26657`.
