@@ -32,14 +32,19 @@ Configure your client to stay inside these limits:
 | Limit | Value | Past the limit |
 | --- | --- | --- |
 | Gas limit of one transaction | 50,000,000 | The transaction is rejected with `transaction too large` |
+| Size of one transaction | 2,048,000 bytes | The transaction is rejected with `transaction too large` |
 | `eth_call` gas | 10,000,000 | A higher `gas` value is lowered to 10,000,000. A call that needs more gas fails with `out of gas` |
 | `eth_estimateGas` gas | 10,000,000 | `gas required exceeds allowance (10000000)` |
 | Calls in one `eth_estimateGasAfterCalls` request | 100 | `eth_estimateGasAfterCalls: too many calls` |
-| State override in `eth_call` and `eth_estimateGas` | 100 accounts, and 1,000 storage slots per account | `state override has too many accounts` or `state override has too many slots` |
+| State override in `eth_call` and `eth_estimateGas` | 100 accounts, and 1,000 storage slots per account | `-32602` `state override has too many accounts` or `state override has too many slots` |
 
 A transaction can declare up to 50,000,000 gas, but `eth_estimateGas` stops at 10,000,000. If your transaction needs more than 10,000,000 gas, set its gas limit yourself instead of estimating it.
 
-The block gas limit is 100,000,000. The minimum gas price is 1 gwei, and the node refuses a transaction with a lower effective gas price. While blocks are not congested, `eth_gasPrice` suggests a price 10% above the minimum.
+Block headers report a gas limit of 100,000,000. Each block also admits transactions only until their declared gas limits add up to 50,000,000. A gas limit far above the gas that a transaction uses therefore means that fewer transactions fit in each block, so set gas limits close to the gas that your transactions use.
+
+Under heavy load, `eth_sendRawTransaction` can wait for room in the validator's mempool, or fail with `mempool is full`. Retry with backoff.
+
+The minimum gas price is 1 gwei, and the node refuses a transaction with a lower effective gas price. While blocks are not congested, `eth_gasPrice` suggests a price 10% above the minimum.
 
 ## Logs
 
@@ -50,7 +55,7 @@ The block gas limit is 100,000,000. The minimum gas price is 1 gwei, and the nod
 | Log data in one result | 64 MiB | `query matches too many log bytes` |
 | Blocks in one `eth_feeHistory` request | 1,024 | A larger count returns 1,024 blocks |
 
-`fromBlock: "earliest"` resolves to the oldest block that the RPC keeps. A query from `earliest` to `latest` therefore spans far more than 2,000 blocks and fails. Page through history in ranges of 2,000 blocks or fewer.
+`fromBlock: "earliest"` and `fromBlock: "0x0"` resolve to the oldest block that the RPC keeps. A query from either of them to `latest` therefore spans far more than 2,000 blocks and fails. Page through history in ranges of 2,000 blocks or fewer.
 
 A block outside the [history window](#history) returns an error instead of an empty result:
 
@@ -98,7 +103,7 @@ The RPC keeps a rolling window of about the latest 4.32 million blocks: a rollba
 
 | Request before the window | Error |
 | --- | --- |
-| Blocks, receipts, `eth_call`, and traces | `height is not available (requested height: N)` |
+| Blocks, receipts, `eth_call`, and traces | Starts with `height is not available`, for example `height is not available (requested height: N)` |
 | `eth_getBalance`, `eth_getCode`, `eth_getStorageAt`, and `eth_getTransactionCount` | `the EVM state after block N is not held by this node` |
 | `eth_getLogs` | `eth_getLogs block is pruned: block N; earliest available block is M` |
 
