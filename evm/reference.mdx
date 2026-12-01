@@ -49,6 +49,14 @@ All endpoints follow the standard JSON-RPC format:
 
 </Accordion>
 
+<Note>
+**Node request limits.** Since v6.8.0, nodes apply these limits by default. Public RPC providers can set different values.
+
+- **Rate limiting:** A node limits HTTP requests per client IP. A rejected request gets HTTP status `429` and the plain-text body `too many requests`, not a JSON-RPC error object. This applies to single and batch requests. Back off, then retry.
+- **Batch size:** A batch can hold up to 100 requests (`batch_request_limit`). A larger batch fails with JSON-RPC error `-32600` (`batch too large`).
+- **Deadlines:** Most methods must finish within 30 seconds (`rpc_default_timeout`). `eth_call`, `eth_estimateGas`, and `eth_createAccessList` use `simulation_evm_timeout` instead, which defaults to 1 minute. A method that runs past its deadline fails with JSON-RPC error `-32002` (`request timed out`).
+</Note>
+
 ### Network endpoints
 
 | Network | EVM chain ID | HTTP endpoint | WebSocket endpoint |
@@ -82,6 +90,14 @@ The field is serialized to JSON as a string (`last_committed_block_height`), lik
 <Note>
 Under Autobahn (`AutobahnConfigFile` set), the CometBFT block store is not populated. For this reason, `/status` derives `latest_block_height` and `latest_app_hash` from the app layer (`ABCIInfo`), not from the block store. Several other `SyncInfo` fields are also not populated in this mode: block hash and time, earliest-block metadata, `catching_up`, and the peer-height fields.
 </Note>
+
+### ABCI `/store` state proofs
+
+Since v6.8.0, nodes reject ABCI `/store` queries that set `prove=true` unless the operator sets `sc-enable-state-proof = true` in the `[state-commit]` section of `app.toml`. A rejected query fails with code `37`, and its log includes `state proofs are disabled on this node; set state-commit.sc-enable-state-proof = true to enable`. This affects the Tendermint light client, which always requests proofs, and any ABCI client that sets `Prove`. The same query without `prove=true` works normally. On a node with the state store enabled, a `/subspace` query that sets `prove=true` gets an answer without a proof. A node with the state store disabled rejects every `/subspace` query with code `37`, and the log includes `subspace queries require the state store`.
+
+### EVM transaction result data
+
+For EVM transactions in blocks at or after the v6.8 upgrade height (245131382 on Sei Mainnet, 282577035 on Sei Testnet), the Cosmos result data carries only `gas_used`, `vm_error`, and `hash`. Its `return_data` and `logs` fields are empty. This result data is the `MsgEVMTransactionResponse` in `tx_response.data`, in the Tendermint `/tx` response, and in the `txs_results` of `/block_results`. Read logs from receipts with `eth_getTransactionReceipt`, `eth_getBlockReceipts`, or `eth_getLogs`. To get a transaction's return data, trace it with `debug_traceTransaction`, for example with the `callTracer`.
 
 ### Tendermint block and validator endpoints under Autobahn
 
@@ -119,6 +135,14 @@ A query over a limit fails with `query matches too many logs`, `query matches to
 Real-time subscriptions (`eth_subscribe` for `newHeads` and `logs`) are available over WebSocket only. For transport details, see [WebSocket connections](/evm/evm-parity/websocket).
 </Info>
 
+### Historical data availability
+
+A node answers only for the history it keeps. Its receipt store can start later than its block store, typically after a state sync or snapshot restore. The earliest block with receipts is the node's receipt floor, and it can sit above the earliest available block.
+
+For a block below the receipt floor, `eth_getBlockByNumber`, `eth_getBlockByHash`, `eth_getBlockReceipts`, `eth_getBlockTransactionCountByNumber`, `eth_getBlockTransactionCountByHash`, `eth_getTransactionByBlockNumberAndIndex`, `eth_getTransactionByBlockHashAndIndex`, `debug_traceBlockByNumber`, `debug_traceBlockByHash`, and log queries by `blockHash` fail with JSON-RPC error `-32000`. The message has the form `requested height N receipts have been pruned; earliest available is M`. A log range that starts below the floor fails with `requested fromBlock N is before earliest available block M`. A transaction hash carries no height to check, so `eth_getTransactionReceipt` and `eth_getTransactionByHash` return `null`, and `eth_getTransactionErrorByHash` returns an empty string. An unknown block hash returns `null`, or an empty array for log queries.
+
+If the node doesn't have the state for a requested block or its parent, methods that read that state fail with an error of the form `state at height N is unavailable: …`. This happens when the node pruned that state or runs with the state store disabled. Affected methods include `eth_getBlockByNumber`, `eth_getBlockByHash`, `eth_getBlockReceipts`, `eth_getBlockTransactionCountByNumber`, and `eth_getTransactionByBlockNumberAndIndex`. `eth_getLogs` and `eth_getFilterLogs` can return the same error, or can leave out those blocks' logs without an error. For older blocks, query a node that keeps that state, such as an archive node.
+
 ## Standard Ethereum endpoints
 
 You can also browse every method below in the interactive explorer above. This section is the static, copy-friendly reference. Methods are grouped by purpose and labeled with their Sei support status. Block parameters accept a hex number or one of the tags `latest`, `earliest`, `pending`, `safe`, or `finalized`. On Sei, `safe`, `finalized`, and `latest` all resolve to the latest committed block because of [instant finality](/evm/differences-with-ethereum#finality). The remaining deprecated `sei_*` extensions are documented separately under [Sei custom endpoints](#sei-custom-endpoints).
@@ -128,7 +152,7 @@ You can also browse every method below in the interactive explorer above. This s
 
 **Supported.** Submits a signed, RLP-encoded raw EVM transaction to the network and returns its hash.
 
-**Sei-specific behavior:** Decodes the bytes to an ethtypes.Transaction, wraps it in a Cosmos MsgEVMTransaction, and broadcasts it through CometBFT. By default, it uses a CheckTx-level BroadcastTx (that is, `broadcast_tx_sync`), and slow mode uses BroadcastTxCommit. Non-zero CheckTx codes are returned as ABCI errors, not geth mempool errors. Legacy (non-1559) transactions must set gasPrice at or above the governance minimum (currently 50 gwei on Sei Mainnet). Blob (EIP-4844) transactions are not enabled. The method supports per-sender EvmProxy forwarding.
+**Sei-specific behavior:** Decodes the bytes to an ethtypes.Transaction, wraps it in a Cosmos MsgEVMTransaction, and broadcasts it through CometBFT. By default, it uses a CheckTx-level BroadcastTx (that is, `broadcast_tx_sync`), and slow mode uses BroadcastTxCommit. Non-zero CheckTx codes are returned as ABCI errors, not geth mempool errors. Since v6.8.0, mempool rejections use go-ethereum's error messages. A transaction that is already in the mempool returns `already known`. A nonce below the sender's lowest pending nonce returns `nonce too low`. A same-nonce transaction that doesn't outbid the one in the mempool returns `replacement transaction underpriced`. A replacement for a ready transaction that the sender can't afford returns `insufficient funds for gas * price + value`. A transaction that the node already executed or rejected returns `tx already exists in cache`. The method returns other broadcast errors unchanged. Legacy (non-1559) transactions must set gasPrice at or above the governance minimum (currently 50 gwei on Sei Mainnet). Blob (EIP-4844) transactions are not enabled. The method supports per-sender EvmProxy forwarding.
 
 **Under Autobahn (`AutobahnConfigFile` set):** The node runs as a validator when the top-level `mode` in `config.toml` is `"validator"`. With any other mode, it runs as a fullnode without a local mempool.
 
@@ -561,6 +585,8 @@ If a receipt exists but its block height is above the safe-latest watermark, the
 
 **Sei-specific behavior:** Under the eth namespace, only EVM transactions are indexed. Synthetic and bank-transfer transactions are excluded. Block number 0 returns a synthetic genesis block, for compatibility with The Graph. Future or non-existent numeric blocks return null. Uncle and PoW header fields (sha3Uncles, nonce, mixHash, difficulty) are placeholders, and the uncles array is always empty (CometBFT consensus). The safe, finalized, and latest tags are equivalent because of instant finality.
 
+Since v6.8.0, block headers include a `milliTimestamp` field alongside the standard `timestamp`. `timestamp` is in whole seconds, as Ethereum clients expect, so consecutive Sei blocks, which are less than a second apart, can share a value. `milliTimestamp` is the BEP-520-compatible block time as a hex quantity of Unix milliseconds. The synthetic genesis block returns `0x0`. `eth_getBlockByHash` and `eth_subscribe("newHeads")` notifications include the same field. It isn't guaranteed to be unique per block. The `TIMESTAMP` opcode returns seconds.
+
 **Parameters:**
 
 | # | Name | Type | Description |
@@ -739,6 +765,8 @@ The base fee comes from the x/evm keeper (GetNextBaseFeePerGas) and is itself fl
 
 **Sei-specific behavior:** Base fees and rewards reflect Sei's x/evm fee market (GetNextBaseFee), not an Ethereum EIP-1559 mempool. Sei does not burn the base fee. The method is watermark-aware: pruned or historical blocks may not be available as far back as on Ethereum archive nodes.
 
+The earliest height the method serves is the node's [receipt floor](#historical-data-availability), not its earliest block. A range that starts below the receipt floor begins at the floor instead. A range that ends below it fails with `requested last block N is before earliest available height M`.
+
 On ranges where every block has base-fee data, `baseFeePerGas` contains one more element than `gasUsedRatio`. This matches go-ethereum and execution-apis semantics. The trailing element is the projected base fee for the child of the newest block in the range. It is appended only when the newest block's own header base fee was available.
 
 Heights with pruned or partial base-fee data are skipped in `baseFeePerGas`, but they still contribute a `gasUsedRatio` row (0.0 fallback). On ranges with pruned history, the two arrays can therefore diverge from that `+1` relationship. Each block's base fee uses header base fee semantics. That is the same value that the block header reports: `GetNextBaseFee` at the parent's committed height. For early blocks, the base fee falls back to `DefaultMinFeePerGas`.
@@ -822,13 +850,15 @@ Heights with pruned or partial base-fee data are skipped in `baseFeePerGas`, but
 
 **Supported.** Creates a filter that tracks newly arrived block hashes and returns its ID.
 
+**Sei-specific behavior:** The filter starts at the block after the current head, or at the earliest available block on a node whose block store begins above it, so no poll returns a block from before the filter existed. Each `eth_getFilterChanges` poll returns the hashes of up to `max_block_filter_hashes` blocks (default 1,000), oldest first, from the filter's cursor to the current head. Later polls return the rest. If pruning removes blocks that the filter hasn't read, that poll fails with JSON-RPC error `-32000` (`blocks X to Y were pruned before the filter read them`), and the filter continues from the earliest available block. If a poll can't read the block store, the cursor stays put and the next poll retries the same blocks. Concurrent polls of one filter can return the same hashes.
+
 **Parameters:** none.
 
 #### `eth_getFilterChanges`
 
 **Supported.** Polls a filter and returns new logs (log filters) or block hashes (block filters) since the last poll.
 
-**Sei-specific behavior:** For log filters, the method returns an empty array (`[]`) instead of `null` when no logs match. It does the same when a bounded filter's block range has been fully consumed. This is in line with the Ethereum JSON-RPC spec.
+**Sei-specific behavior:** A log filter created by `eth_newFilter` fixes where its polling starts, once, at creation time (its poll cursor). A numeric `fromBlock` is kept as given; an omitted or tag `fromBlock` (such as `latest`) starts at the block after the head at creation. A numeric `fromBlock` above 0 that is below the earliest available (non-pruned) block is rejected at creation with `requested fromBlock X is before earliest available block Y`, while a `fromBlock` of 0 (or `earliest`) polls from the earliest available block. Unlike geth, a numeric `fromBlock` in the past makes the first poll return that history. Each `eth_getFilterChanges` poll then scans from the cursor to the current head — or to a numeric `toBlock` below the head — and advances the cursor past the blocks it covered. A tag `toBlock` such as `latest` follows the head and never ends the filter. When pruning passes an active filter's cursor, the next `eth_getFilterChanges` poll fails with an error naming the pruned block range (`logs of blocks X to Y were pruned before the filter read them`), after which the filter resumes from the earliest available block. A single poll covers at most `max_blocks_for_log` blocks (2,000 by default), and fewer when its logs exceed the log caps; the remaining blocks are returned by later polls. A block whose logs alone exceed the log caps fails only the poll that reaches it (with an error naming the block), after which the cursor advances past that block so the filter continues instead of wedging. For log filters, the method returns an empty array (`[]`) instead of `null` when no logs match. It does the same when a bounded filter's block range has been fully consumed (its cursor has passed a numeric `toBlock`). This is in line with the Ethereum JSON-RPC spec.
 
 **Parameters:**
 
@@ -853,7 +883,7 @@ Heights with pruned or partial base-fee data are skipped in `baseFeePerGas`, but
 
 **Supported.** Returns all logs that match a previously created log filter, including historical logs.
 
-**Sei-specific behavior:** Has the same caps as `eth_getLogs` (2,000-block range, 10,000-log limit). Large queries are rate-limited.
+**Sei-specific behavior:** Has the same caps as `eth_getLogs` (2,000-block range, 10,000-log limit). Large queries are rate-limited. It's a read-only history query. It doesn't move the filter's `eth_getFilterChanges` cursor, so it doesn't change which logs your next poll returns.
 
 **Parameters:**
 
@@ -879,6 +909,14 @@ Heights with pruned or partial base-fee data are skipped in `baseFeePerGas`, but
 **Supported.** Returns the logs that match the given filter criteria.
 
 **Sei-specific behavior:** Returns EVM logs only. The hard limits are a maximum of 2,000 blocks per close-ended query and up to 10,000 logs per response. A query that exceeds the range limit fails with 'block range too large'. Large queries are rate-limited globally.
+
+`eth_getLogs`, `eth_getFilterLogs`, and each log-filter poll through `eth_getFilterChanges` pass the same admission checks before the node reads any blocks:
+
+- A range over `max_blocks_for_log` (default 2,000) fails with JSON-RPC error `-32000` (`block range too large (N), maximum allowed is M blocks`).
+- While the node's worker queue or DB read slots are 80% full, the query fails with JSON-RPC error `-32005`. The message is `server too busy, rejecting new request, please try again later` or `server I/O saturated, rejecting new request, please try again later`. A query refused this way doesn't use a rate-limit token.
+- A range over 100 blocks needs a token from a rate limiter that all clients share. The HTTP and WebSocket servers each keep their own budget. Operators set its rate with `large_log_query_rps` in the `[evm]` section of `app.toml` (default 30 per second; `0` turns it off). Without a token, `eth_getLogs` and `eth_getFilterLogs` fail with JSON-RPC error `-32005` (`log query rate limit exceeded for large queries, please try again later`). A filter poll without a token scans only the next 100 blocks.
+
+A refused poll leaves the filter's cursor in place, so your next poll retries the same blocks. Retry a `-32005` error after a short backoff.
 
 **Parameters:**
 
@@ -994,6 +1032,8 @@ The `filter` object applies only to `logs` subscriptions. For `newHeads`, pass t
 **Supported.** Executes a read-only message call against state without creating a transaction. Supports state and block overrides.
 
 **Sei-specific behavior:** Gas is capped by RPCGasCap, and execution time is capped by RPCEVMTimeout. A fail-fast limiter may reject the call with 'eth_call rejected due to rate limit: server busy'. Canonical EVM&lt;-&gt;Sei address resolution uses `eth_call` to the addr precompile at 0x0000000000000000000000000000000000001004.
+
+Since v6.8.0, a call at a height before the v6.8 upgrade (245131382 on Sei Mainnet, 282577035 on Sei Testnet) runs the current precompiles. A result that depends on a precompile can differ from what the chain computed at that height. Send calls for those heights to the [frozen node](/node/frozen-nodes) that serves them.
 
 **Parameters:**
 
@@ -1140,6 +1180,8 @@ A state override can include up to 100 accounts (`max_state_override_accounts`) 
 **Tracer rules.** The node accepts only the native tracers listed in `trace_allowed_tracers`. By default, these are `callTracer`, `prestateTracer`, `flatCallTracer`, `4byteTracer`, `noopTracer`, and `muxTracer`. The node rejects JavaScript tracer code unless the operator sets `trace_allow_js_tracers = true`. If you omit `tracer`, the default struct logger runs. These rules apply to every `debug_trace*` method that accepts a tracer. For details, see [Tracer allowlist](/evm/tracing#tracer-allowlist).
 
 The max block lookback guard (`max_trace_lookback_blocks`) applies. If a request's target block is older than the configured lookback, the request is rejected with an error of the form `block number X is beyond max lookback of Y`. Each such request increments the `evmrpc_historical_debug_trace_attempts_total` metric. This guard applies consistently across all `debug_trace*` endpoints.
+
+Since v6.8.0, tracing a block or transaction from before the v6.8 upgrade (245131382 on Sei Mainnet, 282577035 on Sei Testnet) runs the current precompiles. The trace can differ from the original execution. Send trace requests for those heights to the [frozen node](/node/frozen-nodes) that serves them. This applies to every `debug_trace*` method.
 
 **Parameters:**
 

@@ -127,6 +127,10 @@ seidb dump-flatkv --db-dir $HOME/.sei/data/state_commit/flatkv --lthash-only
 
 If the lattice hash matches, the output shows `result: PASS`. On a mismatch, the command prints `TOTAL FAIL` and stops with an error.
 
+### Deeper per-module verification with `audit-flatkv`
+
+To find which module disagrees, run `seidb audit-flatkv` on the FlatKV directory. It recomputes the lattice hash and key count of each module and database in a snapshot, and exits non-zero on any mismatch. For usage and flags, see [Auditing FlatKV snapshot lattice hashes](/node/technical-reference#auditing-flatkv-snapshot-lattice-hashes).
+
 ### Comparing EVM state between memIAVL and FlatKV
 
 When you debug an AppHash mismatch that involves EVM state, a byte-for-byte physical dump can diverge between backends, even when the underlying state is identical. This happens because every FlatKV value embeds a per-key block-height stamp (the height at which the key was last written or migrated). On a freshly migrated node, this stamp differs from the memIAVL leaf versions.
@@ -151,6 +155,8 @@ seidb evm-logical-digest --backend memiavl --memiavl-open-mode changelog \
     --db-dir $HOME/.sei/data/state_commit/memiavl --height 213205000
 ```
 
+<Note>On a live node, the `changelog` and `replay` modes can fail with an `ends mid-record` error while the node writes a block. Run the command again. If it keeps failing, see `--memiavl-open-mode` in the [technical reference](/node/technical-reference#comparing-evm-state-across-backends).</Note>
+
 On a node in the middle of the migration, EVM state is split between FlatKV and memIAVL. Use `--backend composite` to digest both together, so you can compare the node with a memIAVL-only node at the same height. Pass the two directories with `--flatkv-dir` and `--memiavl-dir` instead of `--db-dir`:
 
 ```bash
@@ -162,14 +168,25 @@ seidb evm-logical-digest --backend composite --memiavl-open-mode changelog \
 
 Each run prints per-bucket `bucket_digest` values and a single `FINAL_DIGEST` line that covers the `account`, `code`, `storage`, and `misc` buckets. Compare the `FINAL_DIGEST` lines from both backends at the same height. If the EVM state is the same, the lines match. The command leaves out FlatKV's internal migration rows, so memIAVL, mid-migration, and migrated nodes all produce comparable digests.
 
-For targeted debugging, the command can also inspect a single normalized bucket instead of printing the global digest. The [seidb tooling section of the technical reference](/node/technical-reference#comparing-evm-state-across-backends) has the full flag reference, including inspect mode, sharding, and `--find-hash`. These examples list the first 50 `account` rows with version metadata, and shard the `storage` bucket under a key prefix by the next 2 bytes:
+For targeted debugging, the command can also inspect a single normalized bucket instead of printing the global digest. The [seidb tooling section of the technical reference](/node/technical-reference#comparing-evm-state-across-backends) has the full flag reference, including inspect mode, sharding, `--find-hash`, and `--json` output. These examples list the first 50 `account` rows with version metadata, and shard the `storage` bucket under a key prefix by the next 2 bytes:
 
 ```bash
 seidb evm-logical-digest --backend flatkv -d $HOME/.sei/data/state_commit/flatkv --height 213200000 \
     --inspect-bucket account --list --list-limit 50 --details
 
 seidb evm-logical-digest --backend flatkv -d $HOME/.sei/data/state_commit/flatkv --height 213200000 \
-    --inspect-bucket storage --key-prefix 03 --shard-next-bytes 2
+    --inspect-bucket storage --key-offset 4 --key-prefix 03 --shard-next-bytes 2
+```
+
+Physical keys start with the module name (`evm/`). Pass `--key-offset 4` so that `--key-prefix` applies to the EVM key, not to the physical prefix.
+
+Inspect mode also accepts `--backend composite`. On a node in the middle of the migration, you can then shard the FlatKV and memIAVL union to find mismatched EVM keys. As with a composite digest, pass `--flatkv-dir` and `--memiavl-dir` instead of `--db-dir`. Pick the memIAVL open mode with `--memiavl-open-mode` (`snapshot`, `changelog`, or `replay`):
+
+```bash
+seidb evm-logical-digest --backend composite --memiavl-open-mode changelog \
+    --flatkv-dir $HOME/.sei/data/state_commit/flatkv \
+    --memiavl-dir $HOME/.sei/data/state_commit/memiavl --height 213200000 \
+    --inspect-bucket storage --key-offset 4 --key-prefix 03 --shard-next-bytes 2
 ```
 
 <Warning>
@@ -495,3 +512,26 @@ hash-vault-disabled-unsafe = true
 ```
 
 The node then runs without equivocation protection and logs errors at every start. Set the key back to `false` as soon as you fix the problem.
+
+## v6.8 upgrade halt: retired stores not deleted
+
+The v6.8 upgrade deletes six retired stores: `feegrant`, `oracle`, `tokenfactory`, `capability`, `ibc`, and `transfer`. The store loader deletes them only if `data/upgrade-info.json` names the `v6.8` upgrade when the node starts. If a v6.8 node reaches the upgrade height without that file, the upgrade handler halts the node instead of running against the retired stores. This can happen after you replace the data directory, or after you swap the binary without the file.
+
+The node halts with an error like this one from Sei Mainnet:
+
+```text
+store "feegrant" was not deleted before the v6.8 upgrade handler ran because data/upgrade-info.json did not name the upgrade when the node started: write {"name":"v6.8","height":245131382} to data/upgrade-info.json in the node home and restart
+```
+
+### Recovery
+
+1. Stop the node if it is still running.
+2. Write the JSON from the error message to `data/upgrade-info.json` in the node home. The upgrade height is `245131382` on Sei Mainnet and `282577035` on Sei Testnet:
+
+   ```bash
+   echo '{"name":"v6.8","height":245131382}' > $HOME/.sei/data/upgrade-info.json
+   ```
+
+3. Restart the node.
+
+The store loader then deletes the retired stores before the upgrade handler runs. Do not delete `data/upgrade-info.json` while you upgrade.
