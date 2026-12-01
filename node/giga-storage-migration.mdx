@@ -391,7 +391,46 @@ The `seidb import-flatkv-from-memiavl` command populates a FlatKV store from an 
 
 In the default `auto` write mode, the node does not use a FlatKV store that this
 command creates. The store has no migration metadata, so the node starts in
-`memiavl_only`.
+`memiavl_only`. Once memIAVL is more than one block past the store, the node
+deletes the store the next time it loads. For details, see
+[Automatic cleanup of a stale idle FlatKV directory](#automatic-cleanup-of-a-stale-idle-flatkv-directory).
+
+### Versions below the FlatKV history floor
+
+FlatKV keeps a bounded window of history: its retained snapshots, plus the WAL
+from the oldest of them. That oldest snapshot is the history floor. FlatKV can
+rebuild any version from the floor through the latest committed version. Right
+after the migration kickoff, the floor is the seed snapshot that the kickoff
+creates. FlatKV cannot rebuild a version outside that range, so operations that
+need one fail:
+
+- **Rollback.** Since v6.7.1, `seid rollback` to a version below the floor fails
+  before it rolls back any store. The error ends in `use state sync instead`.
+  Both memIAVL and FlatKV stay at their current version, so you can restart the
+  node at its current height. To recover, resync the node with
+  [state sync](/node/statesync) instead of rolling back. For the full error, see
+  [Rollback target below the FlatKV history floor](/node/troubleshooting#rollback-target-below-the-flatkv-history-floor).
+- **Historical proofs and state-sync snapshots.** ABCI queries with
+  `prove=true` and state-sync snapshots, such as `seid snapshot --height`, fail
+  at a version below the floor. If FlatKV is the store that cannot rebuild the
+  version, the error includes `version unreachable`.
+
+### Automatic cleanup of a stale idle FlatKV directory
+
+Since v6.7.1, in `auto` write mode, the node deletes a stale idle FlatKV
+directory when it loads its commit store, for example at startup. A directory is
+idle when it has no migration state. Examples are the seed that a migration
+kickoff creates and a store that `seidb import-flatkv-from-memiavl` creates. An
+idle directory is stale when its version is above memIAVL's version, or more
+than one block behind it. The next migration kickoff creates a fresh seed, so
+deleting the directory is safe. When the node deletes a directory, it logs a
+`discarding stale idle flatkv directory` warning with the memIAVL and FlatKV
+versions and the directory path.
+
+The node keeps an idle directory that is exactly one block behind memIAVL. A
+torn kickoff commit leaves a store in that state: the node crashed between the
+memIAVL and FlatKV commits of the kickoff block. The node rolls memIAVL back to
+the directory's version and replays the next block.
 
 ## FAQ
 
