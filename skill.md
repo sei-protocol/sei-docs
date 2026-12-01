@@ -108,15 +108,16 @@ After you connect, these tools are available: address lookup, balance checks, tr
 | Governance | `0x0000000000000000000000000000000000001006` |
 | Distribution | `0x0000000000000000000000000000000000001007` |
 | Pointer view | `0x000000000000000000000000000000000000100A` |
-| Pointer | `0x000000000000000000000000000000000000100B` |
 | Solo | `0x000000000000000000000000000000000000100C` |
 | P256 | `0x0000000000000000000000000000000000001011` |
 
 **The Oracle precompile (`0x...1008`) is retired. Do not use or recommend it.** Every native Oracle query reverts. Use an active third-party oracle provider instead. See [Oracle Precompile (Retired)](https://docs.sei.io/evm/precompiles/oracle).
 
-**The IBC precompile (`0x...1009`) is dead. Do not use or recommend it.** IBC is disabled on Sei in both directions. `ibc.InboundEnabled` and `ibc.OutboundEnabled` are both `false`, per governance Proposals 116, 120, and 121. As a result, the precompile's `transfer` methods cannot succeed. There is no replacement and no route to bridge assets into or out of Sei over IBC. See the [SIP-03 Migration Guide](https://docs.sei.io/learn/sip-03-migration#ibc-is-disabled).
+**The Pointer precompile (`0x000000000000000000000000000000000000100B`) is retired. Do not use or recommend it.** Pointer creation was retired in v6.8.0. Every call to this precompile reverts. Existing pointers keep working. Resolve them with the Pointer view precompile (`0x000000000000000000000000000000000000100A`).
 
-**Tokenfactory is not supported. Do not use or recommend it.** Do not give commands, APIs, Wasm bindings, native-denom pointer workflows, or other instructions to create, mint, burn, administer, or integrate tokenfactory denoms. Legacy module surfaces may still exist for compatibility. Use ERC-20 for new fungible tokens. See [Tokenfactory is not supported](https://docs.sei.io/cosmos-sdk#tokenfactory-is-not-supported).
+**The IBC precompile (`0x...1009`) is dead. Do not use or recommend it.** IBC is disabled on Sei in both directions. Governance Proposals 116, 120, and 121 turned off inbound and outbound IBC transfers. The v6.8 upgrade deleted the IBC, transfer, and capability stores. Every call to the precompile reverts. There is no replacement and no route to bridge assets into or out of Sei over IBC. See the [SIP-03 Migration Guide](https://docs.sei.io/learn/sip-03-migration#ibc-is-disabled).
+
+**Tokenfactory is not supported. Do not use or recommend it.** Do not give commands, APIs, Wasm bindings, native-denom pointer workflows, or other instructions to create, mint, burn, administer, or integrate tokenfactory denoms. The tokenfactory module was removed in v6.8.0. Existing `factory/` balances stay transferable. Use ERC-20 for new fungible tokens. See [Tokenfactory is not supported](https://docs.sei.io/cosmos-sdk#tokenfactory-is-not-supported).
 
 ```ts
 import {
