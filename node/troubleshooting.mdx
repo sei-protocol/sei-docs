@@ -129,19 +129,7 @@ If the lattice hash matches, the output shows `result: PASS`. On a mismatch, the
 
 ### Deeper per-module verification with `audit-flatkv`
 
-The `audit-flatkv` command checks more than the store-wide lattice hash. It scans every row of a FlatKV snapshot and recomputes the per-module, per-database, and store-wide lattice hashes and key counts. Then it compares each value with the value that the snapshot metadata records. The command exits with a non-zero status when any comparison fails, and the report shows which database and module disagree.
-
-The command hard-links the snapshot into a temporary directory under the FlatKV root and opens it read-only, so you can audit a snapshot of a running node:
-
-```bash
-seidb audit-flatkv $HOME/.sei/data/state_commit/flatkv
-```
-
-The report has a section for each database, with a section for each module. It ends with the store-wide totals, the scan throughput, and `result: PASS` or `result: FAIL`. A failed comparison shows `MISMATCH` with both the scanned value and the recorded value.
-
-For the command's flags, see [Auditing FlatKV snapshot lattice hashes](/node/technical-reference#auditing-flatkv-snapshot-lattice-hashes).
-
-<Note>As with `dump-flatkv`, pass whichever FlatKV directory exists on your node: the legacy `$HOME/.sei/data/flatkv` on nodes created before the storage layout change, or `$HOME/.sei/data/state_commit/flatkv` otherwise.</Note>
+To find which module disagrees, run `seidb audit-flatkv` on the FlatKV directory. It recomputes the lattice hash and key count of each module and database in a snapshot, and exits non-zero on any mismatch. For usage and flags, see [Auditing FlatKV snapshot lattice hashes](/node/technical-reference#auditing-flatkv-snapshot-lattice-hashes).
 
 ### Comparing EVM state between memIAVL and FlatKV
 
@@ -167,7 +155,7 @@ seidb evm-logical-digest --backend memiavl --memiavl-open-mode changelog \
     --db-dir $HOME/.sei/data/state_commit/memiavl --height 213205000
 ```
 
-<Note>On a live node, `--memiavl-open-mode changelog` or `replay` can read a changelog record that the node is still writing. A record that ends mid-write looks the same as a corrupt one, so the command leaves the changelog untouched and fails with an error that starts with `the changelog under <dir> ends mid-record, which is what a node writing a block looks like`. Run the command again. If it keeps failing, the changelog is corrupt and the node needs attention.</Note>
+<Note>On a live node, the `changelog` and `replay` modes can fail with an `ends mid-record` error while the node writes a block. Run the command again. If it keeps failing, see `--memiavl-open-mode` in the [technical reference](/node/technical-reference#comparing-evm-state-across-backends).</Note>
 
 On a node in the middle of the migration, EVM state is split between FlatKV and memIAVL. Use `--backend composite` to digest both together, so you can compare the node with a memIAVL-only node at the same height. Pass the two directories with `--flatkv-dir` and `--memiavl-dir` instead of `--db-dir`:
 
@@ -180,7 +168,7 @@ seidb evm-logical-digest --backend composite --memiavl-open-mode changelog \
 
 Each run prints per-bucket `bucket_digest` values and a single `FINAL_DIGEST` line that covers the `account`, `code`, `storage`, and `misc` buckets. Compare the `FINAL_DIGEST` lines from both backends at the same height. If the EVM state is the same, the lines match. The command leaves out FlatKV's internal migration rows, so memIAVL, mid-migration, and migrated nodes all produce comparable digests.
 
-For targeted debugging, the command can also inspect a single normalized bucket instead of printing the global digest. The [seidb tooling section of the technical reference](/node/technical-reference#comparing-evm-state-across-backends) has the full flag reference, including inspect mode, sharding, and `--find-hash`. These examples list the first 50 `account` rows with version metadata, and shard the `storage` bucket under a key prefix by the next 2 bytes:
+For targeted debugging, the command can also inspect a single normalized bucket instead of printing the global digest. The [seidb tooling section of the technical reference](/node/technical-reference#comparing-evm-state-across-backends) has the full flag reference, including inspect mode, sharding, `--find-hash`, and `--json` output. These examples list the first 50 `account` rows with version metadata, and shard the `storage` bucket under a key prefix by the next 2 bytes:
 
 ```bash
 seidb evm-logical-digest --backend flatkv -d $HOME/.sei/data/state_commit/flatkv --height 213200000 \
@@ -200,8 +188,6 @@ seidb evm-logical-digest --backend composite --memiavl-open-mode changelog \
     --memiavl-dir $HOME/.sei/data/state_commit/memiavl --height 213200000 \
     --inspect-bucket storage --key-offset 4 --key-prefix 03 --shard-next-bytes 2
 ```
-
-With `--json`, the command prints the global digest or the inspect report as one JSON object on stdout, and progress and warnings on stderr. For unattended runs, also set `SEI_LOG_OUTPUT=stderr`, so that an error-level log line cannot end up in the report.
 
 <Warning>
 **Enable SeiDB State Commit (SC).** Set `sc-enable = true` in the `[state-commit]` section of `app.toml`. The legacy IAVL backend was fully removed, and SC is now mandatory. If SC is not enabled, the node no longer falls back to IAVL. It panics at startup with this error:

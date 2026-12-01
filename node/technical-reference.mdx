@@ -37,14 +37,12 @@ seid query node info
 ```
 
 <Warning>
-  Since v6.8.0, `seid` has no Cosmos gRPC (`9090`) or gRPC-Web (`9091`) server. `seid start` accepts the `--grpc.enable`, `--grpc.address`, `--grpc-web.enable`, and `--grpc-web.address` flags but ignores them. The `--grpc-only` flag does not exist, so `seid start --grpc-only` fails with `unknown flag: --grpc-only`. Remove `--grpc-only` from your service unit. If `app.toml` sets `rosetta.enable`, `seid start` logs a warning and ignores it, because `seid` does not include the Rosetta API server.
+  Since v6.8.0, `seid` has no Cosmos gRPC (`9090`) or gRPC-Web (`9091`) server. `seid start` accepts the `--grpc.enable`, `--grpc.address`, `--grpc-web.enable`, and `--grpc-web.address` flags but ignores them. The `--grpc-only` flag does not exist, so `seid start --grpc-only` fails with `unknown flag: --grpc-only`. Remove `--grpc-only` from your service unit. An `app.toml` that still has `[grpc]` or `[grpc-web]` sections loads normally, but `seid` ignores those keys, so you can delete them. Query the same services over REST on port `1317` at the same paths (for example, `GET /cosmos/bank/v1beta1/balances/{address}`). Broadcast transactions with `POST /cosmos/tx/v1beta1/txs` or Tendermint RPC `broadcast_tx_sync`.
 </Warning>
 
 #### Freeze mode (`--freeze-height`)
 
 As of v6.6.3, you can put a full node into read-only freeze mode at a specified block height. Use the `--freeze-height` start flag or the corresponding `freeze-height` field in `app.toml`. Freeze mode exists for historical RPC nodes. A node frozen at an upgrade height keeps running the pre-upgrade binary and keeps serving the state that binary produced. It does not shut down at the boundary or execute the upgrade block with code that no longer matches that state. For setup steps and the freeze heights of each network, see [Run frozen nodes](/node/frozen-nodes).
-
-Since v6.8.0, `seid` runs `debug_trace*` and `eth_call` requests at heights before the v6.8 upgrade with the v6.8.0 precompiles, not with the precompiles that executed those blocks. To get results that match the original execution, send those requests to the frozen node that serves that height. Heights from the v6.7 upgrade up to the v6.8 upgrade (`245131382` on Sei Mainnet, `282577035` on Sei Testnet) go to a v6.7 node frozen at the v6.8 upgrade height. Earlier heights go to the v6.6 frozen node. [Run frozen nodes](/node/frozen-nodes) shows how to set up these nodes and route requests to them.
 
 Query RPC remains available, so the node can continue to serve reads, but write and network paths are disabled from startup:
 
@@ -159,8 +157,6 @@ The emitted JSON contains these fields:
 - `boundary_hex`: The hex-encoded migration boundary cursor. It appears only when a boundary is present.
 - `version_raw_hex`: The hex-encoded raw migration-version bytes. It appears only when a migration version is present.
 
-`boundary_present` is `true` while a FlatKV migration phase is in flight, and `boundary_hex` is the cursor the next batch resumes from. The node deletes the cursor in the same write that raises `migration_version`. After the EVM phase (`migration_version` `1`), a node can run a second phase that moves every other module to FlatKV (`migration_version` `2`). During that phase, `boundary_present` is `true` while `migrate_evm_complete` is already `true`.
-
 #### Comparing EVM state across backends
 
 The `evm-logical-digest` subcommand computes a backend-independent digest of the EVM logical state (the account, code, and storage buckets). With this digest, you can compare a memIAVL node and a FlatKV node at the same chain height.
@@ -194,11 +190,11 @@ The command accepts these flags:
 - `--db-dir` (`-d`): For FlatKV, the FlatKV data directory. For memIAVL, the memIAVL root directory that contains `current/` and `snapshot-*`. Required unless you use `composite`.
 - `--flatkv-dir` and `--memiavl-dir`: The two data directories for `--backend composite`. You must set both in that mode.
 - `--height`: The target version. FlatKV WAL-replays to it, and memIAVL resolves `snapshot-<height>/evm` (`0` selects the `current` symlink).
-- `--memiavl-open-mode`: How the command reads memIAVL. `snapshot` (the default) scans the snapshot file at `--height`. It is the fastest mode, but it needs a snapshot at that height, or `--height 0`. `changelog` reads the nearest snapshot at or below `--height` and adds the changelog's EVM writes up to `--height`. `replay` opens the database read-only, replays the changelog to `--height`, and walks the tree. It is about 10 times slower than `snapshot`. `changelog` and `replay` return the same rows. Use one of them when no snapshot exists at `--height`. Inspect mode accepts all three modes. On a live node, `replay` can read a changelog record that the node is still writing. The command then leaves the changelog untouched and fails with an error that asks you to rerun it. If the error repeats, the changelog is corrupt and the node needs attention.
+- `--memiavl-open-mode`: How the command reads memIAVL. `snapshot` (the default) scans the snapshot file at `--height`. It is the fastest mode, but it needs a snapshot at that height, or `--height 0`. `changelog` reads the nearest snapshot at or below `--height` and adds the changelog's EVM writes up to `--height`. `replay` opens the database read-only, replays the changelog to `--height`, and walks the tree. It is about 10 times slower than `snapshot`. `changelog` and `replay` return the same rows. Use one of them when no snapshot exists at `--height`. Inspect mode accepts all three modes. On a live node, `changelog` and `replay` can read a changelog record that the node is still writing. The command then leaves the changelog untouched and fails with an error that starts with `the changelog under <dir> ends mid-record`. Run the command again. If the error repeats, the changelog is corrupt and the node needs attention.
 - `--memiavl-normalization`: The memIAVL normalization mode. Use `semantic` or `independent` for the raw EVM key-value decoder, or `translator` for the current migration mapping. The default is `semantic`.
 - `--json`: Print the digest or inspect report as one JSON object on stdout, and send the narration, progress, and warnings to stderr. The command lowers storage-layer logging to error level to keep it off stdout. For an unattended run, also set `SEI_LOG_OUTPUT=stderr`, so that an error-level log line cannot corrupt the JSON report.
 - `--inspect-bucket`: Inspect one normalized bucket (`account`, `code`, `storage`, or `misc`), not the global digest. Inspect mode accepts all three backends, including `composite` for a node in the middle of the migration. Inspect mode with `--memiavl-normalization translator`, or with `--details` on the `storage` bucket, requires `--memiavl-open-mode snapshot`.
-- `--inspect-plan` (inspect mode): A JSON file that lists several inspect reports to produce from one scan. Each item is an object with `inspect_bucket`, `key_offset`, `key_prefix` (hex), `shard_next_bytes`, `list`, `list_limit`, and `out`, the file that receives the item's JSON report. Every item must set `out`. An item without `list_limit` lists every match. `--inspect-plan` replaces the single-report inspect flags (`--inspect-bucket`, `--key-offset`, `--key-prefix`, `--shard-next-bytes`, `--list`, `--list-limit`, and `--details`). Setting any of them together with `--inspect-plan` is an error.
+- `--inspect-plan` (inspect mode): A JSON file that lists several inspect reports to produce from one scan. It replaces the single-report inspect flags.
 - `--key-offset` (inspect mode): The byte offset into the physical key, applied before `--key-prefix` or sharding. Physical keys start with the module name, so an EVM row's key starts with `evm/`. Use `--key-offset 4` to skip that prefix and make `--key-prefix` apply to the EVM key itself (for example, `--key-offset 4 --key-prefix 03` filters storage keys).
 - `--key-prefix` (inspect mode): A hex prefix, relative to `--key-offset`, that filters physical keys.
 - `--shard-next-bytes` (inspect mode): Group matching keys by this many bytes after `--key-prefix`.
@@ -245,7 +241,7 @@ With `--lthash`, the output lists the count and checksum of each bucket, the `TO
 
 The `audit-flatkv` subcommand verifies one FlatKV snapshot against its own metadata. It recomputes the snapshot's per-module, per-database, and store-wide lattice hashes and key counts from a full scan of its rows, and compares each against the values the snapshot's metadata records. It prints a report and exits non-zero when any comparison fails, so you can gate a check on its exit status.
 
-The command hard-links the snapshot into a temporary directory under the FlatKV root and opens it read-only, so you can safely audit a snapshot of a running node. The command removes the temporary directory before it returns. An audit that is killed before it can clean up leaves its directory under the FlatKV root. The next audit removes every such directory, including the directory of an audit that is still running, unless you set `--keep-stale-audit-dirs`.
+The command hard-links the snapshot into a temporary directory under the FlatKV root and opens it read-only, so you can safely audit a snapshot of a running node.
 
 ```bash
 # Audit the snapshot the current link names
@@ -263,9 +259,7 @@ The command accepts these flags:
 
 - `--snapshot-version`: The snapshot version to audit. The default, `0`, selects the snapshot the current link names.
 - `--read-limit-mb`: A cap on the key and value bytes read, in MiB/s. The default, `0`, means no cap.
-- `--hashers`: The number of goroutines that hash the scanned rows. It defaults to the CPU count.
 - `--no-color`: Print the report without ANSI colors. The default is `false`.
-- `--keep-stale-audit-dirs`: Leave the temporary directories earlier audits left under the FlatKV root in place. When `false` (the default), an audit removes them, including the directory of an audit still running against the same root.
 
 The report has a section for each database, with a section for each module, followed by the store-wide totals, the scan's throughput, and a `PASS` or `FAIL` verdict. The report marks each mismatch as `MISMATCH` and shows the scanned and recorded values side by side.
 
@@ -428,12 +422,6 @@ seid tx distribution withdraw-rewards <validator-addr> --from <delegator-key>
 seid tx staking edit-validator [flags] --from <validator-key>
 ```
 
-### Delegation-by-validator index
-
-Since the v6.8 upgrade, the staking module keeps an index of delegations by validator. Queries for a validator's delegations read that index, so they scale to validators with many delegators. You can run the query with `seid query staking delegations-to <validator-addr>`, over REST at `GET /cosmos/staking/v1beta1/validators/{validator_addr}/delegations` on port `1317`, or through the `validatorDelegations` method of the staking precompile at `0x0000000000000000000000000000000000001005`.
-
-From the v6.8 upgrade height, the staking module indexes the existing delegations in batches of 1,000 at the end of each block. Queries at heights before that backfill finished scan the whole delegation store and return the same results and errors as before v6.8.
-
 ## Configuration parameters
 
 Understanding configuration parameters is essential to optimize your node's
@@ -472,10 +460,6 @@ ss-prune-interval = 600
 ```
 
 </Accordion>
-
-<Note>
-  Since v6.8.0, `seid` has no Cosmos gRPC (`9090`) or gRPC-Web (`9091`) server. An `app.toml` that still has `[grpc]` or `[grpc-web]` sections loads normally, but `seid` ignores those keys, so you can delete them. Query the same services over REST on port `1317` at the same paths (for example, `GET /cosmos/bank/v1beta1/balances/{address}`). Broadcast transactions with `POST /cosmos/tx/v1beta1/txs` or Tendermint RPC `broadcast_tx_sync`.
-</Note>
 
 ### Config.toml parameters
 
