@@ -60,16 +60,9 @@ For dynamic-fee (type 2) transactions, the `effectiveGasPrice` field of the tran
 
 In practice, when your priority tip plus the base fee stays below `maxFeePerGas`, the receipt reports `baseFee + maxPriorityFeePerGas`, not `maxFeePerGas`. To compute what a transaction paid, use the receipt's `effectiveGasPrice`, not `maxFeePerGas`.
 
+### Admission checks the fee cap
 
-
-### Admission is priced on effective gas price
-
-Transaction admission at `CheckTx` compares a transaction's **effective gas price** against the minimum gas price, not its fee cap. For a dynamic-fee (type 2) transaction the effective gas price is `min(baseFee + maxPriorityFeePerGas, maxFeePerGas)`, which at a zero base fee reduces to `maxPriorityFeePerGas` (the tip).
-
-As a result, a dynamic-fee transaction with a high `maxFeePerGas` but a low or zero `maxPriorityFeePerGas` is rejected at admission, even though its fee cap would clear the floor. Admission is priced on the same quantity block validity uses, so a transaction that was admitted on its fee cap alone would later be refused by the executor.
-
-When setting fees for a dynamic-fee transaction, make sure `maxPriorityFeePerGas` alone (not just `maxFeePerGas`) meets the minimum gas price. A transaction that fails this check is rejected with an `effective gas price is below` error.
-
+When a node admits a dynamic-fee (type 2) transaction, it compares `maxFeePerGas` with the base fee and with the minimum gas price. If `maxFeePerGas` is below either one, `eth_sendRawTransaction` returns an error that contains `insufficient fee`. The priority fee doesn't affect admission. It sets the transaction's priority in the mempool.
 
 ## SSTORE cost
 
@@ -111,7 +104,7 @@ Sei precompiles charge gas based on the work that each call does:
 - The pointer view precompile also charges for the state that each lookup reads.
 - The P256 precompile also charges a fixed 3,450 gas per verification, the same as RIP-7212 `P256VERIFY`. If the call cannot pay it, the call fails with an out-of-gas error.
 
-When a dynamic-gas precompile (such as JSON, P256, or pointer view) runs out of gas partway through execution, the out-of-gas condition fails as a standard EVM out-of-gas call (#4318): it fails only that EVM call frame rather than the whole transaction. The frame's gas is fully consumed, any state changes it made are reverted, and the enclosing frame is free to continue. The transaction completes as a normal failed EVM execution: it produces a failed EVM receipt carrying the real gas used and effective gas price, and the sender is charged for exactly the gas consumed.
+If the JSON, P256, or pointer view precompile runs out of gas partway through a call, the call fails with a standard EVM out-of-gas error. The call uses all the gas it was given, and its state changes are reverted. A contract that made the call can handle the failure and continue. If the precompile call is the transaction's top-level call, the transaction fails with a status `0` receipt. Some other precompiles, such as bank and governance, report running out of gas as a revert instead.
 
 Because the cost depends on your calldata, do not hard-code gas limits for precompile calls. Use `eth_estimateGas`, as shown in the example above.
 

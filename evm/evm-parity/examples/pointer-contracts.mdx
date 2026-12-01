@@ -5,10 +5,10 @@ description: 'Looking up and interacting with pointer contracts that bridge Cosm
 
 # Pointer contracts
 
-Sei runs two token execution environments side by side: EVM and CosmWasm. Pointer contracts are automatically deployed EVM contracts that proxy a CosmWasm token, and vice versa.
+Sei runs two token execution environments side by side: EVM and CosmWasm. Pointer contracts are EVM contracts that proxy a CosmWasm token, so you can use the token through a standard ERC interface.
 
 <Warning>
-This guide covers pointers only for CosmWasm contracts that are already deployed. It does not document native-denom pointer workflows. IBC is disabled in both directions. Tokenfactory is not a supported development path. See [IBC is disabled](/learn/sip-03-migration#ibc-is-disabled) and [Tokenfactory is not supported](/cosmos-sdk#tokenfactory-is-not-supported).
+This guide covers pointers only for CosmWasm contracts that are already deployed. It does not document native-denom pointer workflows. IBC is disabled in both directions. The tokenfactory module is removed. See [IBC is disabled](/learn/sip-03-migration#ibc-is-disabled) and [Tokenfactory is not supported](/cosmos-sdk#tokenfactory-is-not-supported).
 </Warning>
 
 | Token | Pointer type | EVM interface |
@@ -22,7 +22,9 @@ After you have the pointer address, you interact with it through the standard ER
 For background on how pointer contracts work, see the [Pointers overview](/learn/pointers).
 
 <Note>
-This page covers CosmWasm→EVM pointers (a CW20/CW721/CW1155 token exposed through an ERC-20/721/1155 pointer). The reverse direction — wrapping an ERC20/721/1155 token in a CosmWasm CW20/CW721/CW1155 wrapper via `MsgRegisterPointer` — has been retired. That handler now returns `ErrRegisterPointerDeprecated` and the wrapper bytecode is no longer shipped, so no new CW wrappers for ERC tokens can be created. Wrappers registered before the retirement remain live and readable: their registry entries, versions, and queries are unchanged, and `AssociateContractAddress` still gives such a wrapper an EVM address.
+Since v6.8.0, you can't create pointers in either direction. The pointer precompile at `0x000000000000000000000000000000000000100B` reverts on every call. The `seid tx evm register-cw-pointer`, `seid tx evm register-evm-pointer`, and `seid tx evm add-erc-native-pointer` commands are removed, and governance refuses proposals that add pointers. Pointers that already exist keep working, and you can look them up as shown below.
+
+Since v6.8.0, governance can stop CosmWasm execution with the `contractExecutionDisabled` wasm parameter. If governance turns it on, transfers and other writes through these pointers fail. Reads such as `balanceOf` keep working.
 </Note>
 
 ## Looking up a pointer address
@@ -41,8 +43,9 @@ import {
 
 const client = createPublicClient({ chain: sei, transport: http() });
 
+// viem returns the outputs as an array: [addr, version, exists]
 // CW20 → ERC-20 pointer
-const erc20Pointer = await client.readContract({
+const [erc20PointerAddress, , erc20PointerExists] = await client.readContract({
   address: POINTERVIEW_PRECOMPILE_ADDRESS,
   abi: POINTERVIEW_PRECOMPILE_ABI,
   functionName: 'getCW20Pointer',
@@ -50,7 +53,7 @@ const erc20Pointer = await client.readContract({
 });
 
 // CW721 → ERC-721 pointer
-const erc721Pointer = await client.readContract({
+const [erc721PointerAddress, , erc721PointerExists] = await client.readContract({
   address: POINTERVIEW_PRECOMPILE_ADDRESS,
   abi: POINTERVIEW_PRECOMPILE_ABI,
   functionName: 'getCW721Pointer',
@@ -58,7 +61,7 @@ const erc721Pointer = await client.readContract({
 });
 
 // CW1155 → ERC-1155 pointer
-const erc1155Pointer = await client.readContract({
+const [erc1155PointerAddress, , erc1155PointerExists] = await client.readContract({
   address: POINTERVIEW_PRECOMPILE_ADDRESS,
   abi: POINTERVIEW_PRECOMPILE_ABI,
   functionName: 'getCW1155Pointer',
@@ -93,7 +96,7 @@ const erc1155Pointer = await pointerview.getCW1155Pointer('sei1...cw1155Contract
 
 </CodeGroup>
 
-The return value includes the pointer address and an `exists` boolean. Check `exists` before you interact with the pointer. Not all CosmWasm tokens have a deployed pointer.
+The return value includes the pointer address and an `exists` boolean. Check `exists` before you interact with the pointer. Not all CosmWasm tokens have a deployed pointer, and you can't create one.
 
 ## Interacting with a CW20 pointer as ERC-20
 
@@ -110,7 +113,7 @@ const ERC20_ABI = parseAbi([
 ]);
 
 const balance = await client.readContract({
-  address: erc20Pointer.addr,
+  address: erc20PointerAddress,
   abi: ERC20_ABI,
   functionName: 'balanceOf',
   args: ['0xYourAddress'],
@@ -142,7 +145,7 @@ const ERC721_ABI = parseAbi([
 ]);
 
 const owner = await client.readContract({
-  address: erc721Pointer.addr,
+  address: erc721PointerAddress,
   abi: ERC721_ABI,
   functionName: 'ownerOf',
   args: [1n],
