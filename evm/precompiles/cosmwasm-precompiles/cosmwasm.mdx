@@ -1,7 +1,7 @@
 ---
 title: 'CosmWasm Precompile'
 sidebarTitle: 'CosmWasm'
-description: "Learn how to interact with Sei's CosmWasm precompile through ethers.js, enabling execution, batch operations, and querying of pre-existing CosmWasm contracts directly from your EVM smart contracts."
+description: "Learn how to interact with Sei's CosmWasm precompile through ethers.js, enabling execution and querying of pre-existing CosmWasm contracts directly from your EVM smart contracts."
 keywords: ['cosmwasm precompile', 'ethers.js', 'wasm execution', 'cross-chain contracts', 'sei evm', 'blockchain interoperability']
 ---
 **Address:** `0x0000000000000000000000000000000000001002`
@@ -9,20 +9,20 @@ keywords: ['cosmwasm precompile', 'ethers.js', 'wasm execution', 'cross-chain co
 <Danger>
   **Deprecation notice (Prop 115)**
 
-  Under [governance Proposal 115](https://seistream.app/proposals/115), CosmWasm code uploads (`MsgStoreCode`) and contract instantiations (`MsgInstantiateContract`) are disabled chain-wide. The `instantiate()` function on this precompile **reverts** for all callers. The `execute_batch()` function is also **disabled** at the precompile level and fails with the error `wasmd execute_batch is disabled`; use single `execute()` calls instead. Only calls to `execute()` and `query()` against pre-existing CosmWasm contracts still work. All CosmWasm functionality is deprecated in favor of EVM-only under [SIP-3](https://github.com/sei-protocol/sips/blob/main/sips/sip-3.md).
+  Under [governance Proposal 115](https://seistream.app/proposals/115), CosmWasm code uploads (`MsgStoreCode`) and contract instantiations (`MsgInstantiateContract`) are disabled chain-wide. The `instantiate()` function on this precompile **reverts** for all callers. Since v6.7.0, the `execute_batch()` function also **reverts** for all callers. Make one `execute()` call per contract message instead. Only calls to `execute()` and `query()` against pre-existing CosmWasm contracts still work. All CosmWasm functionality is deprecated in favor of EVM-only under [SIP-3](https://github.com/sei-protocol/sips/blob/main/sips/sip-3.md).
 
   The examples on this page attach only native SEI. Do not use the `coins` field to build IBC or tokenfactory integrations. IBC is disabled in both directions. Tokenfactory is not a supported development path.
 
   For new smart contract development, use the EVM directly. See [Deploy a Smart Contract](/evm/evm-general).
 </Danger>
 
-The Sei CosmWasm precompile lets EVM applications interact directly with **pre-existing** CosmWasm contracts through standard smart contract calls. You can call CosmWasm contracts directly from your dApps for execution, batch operations, and queries. You do not need a separate Cosmos SDK integration.
+The Sei CosmWasm precompile lets EVM applications interact directly with **pre-existing** CosmWasm contracts through standard smart contract calls. You can call CosmWasm contracts directly from your dApps for execution and queries. You do not need a separate Cosmos SDK integration.
 
 <Info> **What is a precompile?** A precompile is a special smart contract that the Sei protocol itself deploys at a fixed address. It exposes custom native chain logic to EVM-based applications. To the EVM, it behaves like a regular contract, but it executes privileged, low-level logic efficiently. </Info>
 
 ## How does the CosmWasm precompile work?
 
-The CosmWasm precompile at address `0x0000000000000000000000000000000000001002` exposes functions such as `execute()`, `execute_batch()`, and `query()`.
+The CosmWasm precompile at address `0x0000000000000000000000000000000000001002` exposes `execute()` and `query()`. Its `instantiate()` and `execute_batch()` functions revert.
 
 - EVM contracts and dApps can call CosmWasm functions directly, like any other smart contract method.
 - Operations run natively at the Cosmos SDK level for efficiency and security.
@@ -33,7 +33,6 @@ The CosmWasm precompile at address `0x0000000000000000000000000000000000001002` 
 After you finish this guide, you can:
 
 - Call CosmWasm contract functions and handle message formatting.
-- Run batch operations that execute multiple contract calls efficiently in a single transaction.
 - Query contract state to read CosmWasm contract data without gas costs.
 - Handle cross-runtime data by encoding and decoding messages between EVM and CosmWasm formats.
 
@@ -63,9 +62,7 @@ struct ExecuteMsg {
     bytes coins;
 }
 
-/// Executes collection of messages on CosmWasm contracts.
-/// @param executeMsgs Array of execution messages to process.
-/// @return responses The execution responses collection from the CosmWasm contracts.
+/// Reverts for all callers. Call execute() once per contract message instead.
 function execute_batch(
     ExecuteMsg[] memory executeMsgs
 ) payable external returns (bytes[] memory responses);
@@ -300,77 +297,6 @@ contract CosmWasmExecutor {
 </Tab>
 </Tabs>
 
-### Execute batch operations
-
-<Tabs>
-<Tab title="JavaScript">
-
-```typescript
-// Execute multiple operations in a single transaction
-const contract1 = 'sei1contract1...';
-const contract2 = 'sei1contract2...';
-
-// Create multiple execute messages
-const executeMsg1 = CosmWasmHelper.createExecuteMsg({
-  transfer: {
-    recipient: 'sei1recipient1...',
-    amount: '500000'
-  }
-});
-
-const executeMsg2 = CosmWasmHelper.createExecuteMsg({
-  mint: {
-    recipient: 'sei1recipient2...',
-    amount: '1000000'
-  }
-});
-
-// Create batch execution array
-const executeMsgs = [
-  {
-    contractAddress: contract1,
-    msg: executeMsg1,
-    coins: CosmWasmHelper.emptyCoins()
-  },
-  {
-    contractAddress: contract2,
-    msg: executeMsg2,
-    coins: CosmWasmHelper.emptyCoins()
-  }
-];
-
-const tx = await cosmwasm.execute_batch(executeMsgs);
-const receipt = await tx.wait();
-
-console.log('Batch execution completed:', receipt);
-```
-
-</Tab>
-<Tab title="Solidity">
-
-```solidity
-contract BatchExecutor {
-    ICosmWasm constant COSMWASM = ICosmWasm(0x0000000000000000000000000000000000001002);
-
-    function executeBatch(
-        ICosmWasm.ExecuteMsg[] memory executeMsgs
-    ) external payable {
-        bytes[] memory responses = COSMWASM.execute_batch{value: msg.value}(executeMsgs);
-
-        // Process responses as needed
-        for (uint i = 0; i < responses.length; i++) {
-            // Handle each response
-            emit BatchResponseReceived(i, responses[i]);
-        }
-    }
-
-    event BatchResponseReceived(uint index, bytes response);
-}
-```
-
-</Tab>
-</Tabs>
-
 ### Query a CosmWasm contract
 
 <Tabs>
@@ -440,20 +366,16 @@ contract CosmWasmQuery {
 
 <Warning> **Query limitations:** Consider parsing responses off-chain. CosmWasm queries are read-only operations and do not consume gas. However, parsing JSON responses in Solidity is complex. </Warning>
 
+## Governance switches for contract execution
 
+Since v6.8.0, governance can stop CosmWasm contracts through two params in the `wasm` subspace. Both are `false` unless governance changes them with a param-change proposal. Read the current values with the [Params precompile](/evm/precompiles/params): `params("wasm", "contractExecutionDisabled")` and `params("wasm", "msgExecuteContractDisabled")` return `true` or `false`.
 
-## Governance kill switches for contract execution
+| Param | Effect when `true` |
+| --- | --- |
+| `contractExecutionDisabled` | No contract executes from any origin. `execute()` and `instantiate()` on this precompile revert. Pointer contracts for CW tokens cannot transfer, and Solo claims of CW20 and CW721 assets fail. `query()` still works. |
+| `msgExecuteContractDisabled` | Every `MsgExecuteContract` fails, including executes that one contract dispatches to another. `execute()` on this precompile still runs the target contract, but any execute that contract dispatches to another contract fails. `query()` still works. |
 
-Governance can halt CosmWasm contract execution in stages through two wasm module parameters, each settable with a param-change proposal against the `wasm` subspace. Both default to `false`.
-
-| Parameter | Subspace key | Effect on this precompile |
-| --- | --- | --- |
-| `contract_execution_disabled` | `contractExecutionDisabled` | When `true`, no contract runs from any origin, including the EVM wasmd precompile. Calls to `execute()` and `instantiate()` **revert**; `query()` still works. |
-| `msg_execute_contract_disabled` | `msgExecuteContractDisabled` | When `true`, every `MsgExecuteContract` fails, but contract calls that go through the EVM wasmd precompile are **not** affected, so `execute()` on this precompile keeps working. |
-
-When `contract_execution_disabled` is set, `execute()` and `instantiate()` through this precompile revert with the wasm error `ErrContractExecutionDisabled` (codespace `wasm`, code `32`). Direct `MsgExecuteContract` transactions blocked by `msg_execute_contract_disabled` fail with `ErrMsgExecuteContractDisabled` (codespace `wasm`, code `31`); that param leaves the precompile path open, so only `contract_execution_disabled` stops execution here.
-
-<Info> Because `msg_execute_contract_disabled` does not apply to precompile calls, use `contract_execution_disabled` if you need to halt contract execution reaching CosmWasm through the EVM. Queries remain available under both parameters. </Info>
+When this precompile reverts because of either param, the revert carries no reason string. `eth_getVMError` for the mined transaction includes `contract execution is disabled` or `MsgExecuteContract is disabled`. Cosmos transactions fail with codespace `wasm`, code 32 (`contractExecutionDisabled`) or code 31 (`msgExecuteContractDisabled`).
 
 ## Advanced usage examples
 
@@ -549,35 +471,6 @@ async function cosmwasmExample() {
     const balance = CosmWasmHelper.parseResponse(balanceBytes);
 
     console.log('User balance:', balance.balance);
-
-    // 4. Execute batch transfer
-    console.log('=== Batch Transfer ===');
-    const batchMsgs = [
-      {
-        contractAddress: contractAddress,
-        msg: CosmWasmHelper.createExecuteMsg({
-          transfer: {
-            recipient: 'sei1addr1...',
-            amount: '100000000' // 100 tokens
-          }
-        }),
-        coins: CosmWasmHelper.emptyCoins()
-      },
-      {
-        contractAddress: contractAddress,
-        msg: CosmWasmHelper.createExecuteMsg({
-          transfer: {
-            recipient: 'sei1addr2...',
-            amount: '200000000' // 200 tokens
-          }
-        }),
-        coins: CosmWasmHelper.emptyCoins()
-      }
-    ];
-
-    const batchTx = await cosmwasm.execute_batch(batchMsgs);
-    await batchTx.wait();
-    console.log('Batch transfer completed');
   } catch (error) {
     console.error('CosmWasm operation failed:', error);
   }
@@ -594,21 +487,11 @@ async function cosmwasmExample() {
 pragma solidity ^0.8.0;
 
 interface ICosmWasmPrecompile {
-    struct ExecuteMsg {
-        string contractAddress;
-        bytes msg;
-        bytes coins;
-    }
-
     function execute(
         string memory contractAddress,
         bytes memory msg,
         bytes memory coins
     ) payable external returns (bytes memory response);
-
-    function execute_batch(
-        ExecuteMsg[] memory executeMsgs
-    ) payable external returns (bytes[] memory responses);
 
     function query(
         string memory contractAddress,
@@ -620,7 +503,6 @@ contract CosmWasmBridge {
     ICosmWasmPrecompile constant COSMWASM = ICosmWasmPrecompile(0x0000000000000000000000000000000000001002);
 
     event ContractExecuted(string contractAddress, bytes response);
-    event BatchExecuted(uint256 msgCount);
     event QueryExecuted(string contractAddress, bytes response);
 
     // Execute a message on a CosmWasm contract
@@ -639,16 +521,6 @@ contract CosmWasmBridge {
         return response;
     }
 
-    // Execute multiple messages in batch
-    function executeBatch(
-        ICosmWasmPrecompile.ExecuteMsg[] memory executeMsgs
-    ) external payable returns (bytes[] memory) {
-        bytes[] memory responses = COSMWASM.execute_batch{value: msg.value}(executeMsgs);
-
-        emit BatchExecuted(executeMsgs.length);
-        return responses;
-    }
-
     // Query a CosmWasm contract
     function queryContract(
         string memory contractAddress,
@@ -658,19 +530,6 @@ contract CosmWasmBridge {
 
         // Note: Cannot emit events in view functions
         return response;
-    }
-
-    // Helper function to create execute message struct
-    function createExecuteMsg(
-        string memory contractAddress,
-        bytes memory msg,
-        bytes memory coins
-    ) public pure returns (ICosmWasmPrecompile.ExecuteMsg memory) {
-        return ICosmWasmPrecompile.ExecuteMsg({
-            contractAddress: contractAddress,
-            msg: msg,
-            coins: coins
-        });
     }
 }
 ```
@@ -787,13 +646,11 @@ const incorrectMsg = ethers.toUtf8Bytes('invalid json');
 - **Gas estimation:** CosmWasm operations may require different gas calculations.
 - **Error handling:** Failed CosmWasm operations revert the entire EVM transaction.
 - **Native SEI handling:** Use `msg.value` for SEI and leave the `coins` list empty.
-- **Batch limitations:** Large batches may reach gas limits.
 
 ### Best practices
 
 - Always validate JSON messages before you send them.
 - Parse responses carefully, especially for complex data structures.
-- Use batch operations for multiple related calls to save gas.
 - When possible, query contracts to verify their state before you execute calls on them.
 
 <Info>View the [CosmWasm precompile source code and contract ABI](https://github.com/sei-protocol/sei-chain/tree/main/precompiles/wasmd).</Info>

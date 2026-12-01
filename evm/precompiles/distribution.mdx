@@ -32,8 +32,22 @@ interface IDistr {
     function withdrawMultipleDelegationRewards(string[] memory validators) external returns (bool);
     function withdrawValidatorCommission() external returns (bool);
 
+    // Authorization Methods
+    function grantWithdrawAuthorization(address grantee, int64 expiration) external returns (bool);
+    function revokeWithdrawAuthorization(address grantee) external returns (bool);
+    function withdrawDelegationRewardsWithAuthorization(address delegator, string memory validator) external returns (bool);
+    function withdrawValidatorCommissionWithAuthorization(address validatorOperator) external returns (bool);
+
     // Query Methods
     function rewards(address delegatorAddress) external view returns (Rewards);
+    function params() external view returns (DistributionParams memory);
+    function validatorOutstandingRewards(string memory validatorAddress) external view returns (Coin[] memory);
+    function validatorCommission(string memory validatorAddress) external view returns (Coin[] memory);
+    function validatorSlashes(string memory validatorAddress, uint64 startingHeight, uint64 endingHeight, bytes memory pageKey) external view returns (Slash[] memory, bytes memory);
+    function delegationRewards(address delegatorAddress, string memory validatorAddress) external view returns (Coin[] memory);
+    function delegatorValidators(address delegatorAddress) external view returns (string[] memory);
+    function delegatorWithdrawAddress(address delegatorAddress) external view returns (string memory);
+    function communityPool() external view returns (Coin[] memory);
 }
 ```
 
@@ -254,6 +268,24 @@ require(success, "Failed to withdraw commission");
 
 <Warning>**Validator only**: Call this method only from the validator's operator address. The precompile identifies the validator automatically from the caller's associated Sei address. If the caller is not a validator operator, the call fails.</Warning>
 
+## Authorization methods
+
+These methods let you (the granter) authorize another account (the grantee) to withdraw your delegation rewards and validator commission. They are available since v6.7.0. The caller and every address argument must have an associated Sei address.
+
+```solidity
+function grantWithdrawAuthorization(address grantee, int64 expiration) external returns (bool success);
+function revokeWithdrawAuthorization(address grantee) external returns (bool success);
+function withdrawDelegationRewardsWithAuthorization(address delegator, string memory validator) external returns (bool success);
+function withdrawValidatorCommissionWithAuthorization(address validatorOperator) external returns (bool success);
+```
+
+- `grantWithdrawAuthorization(grantee, expiration)`: Authorizes `grantee` to withdraw your delegation rewards and validator commission. `expiration` is a Unix timestamp in seconds and must be later than the current block time.
+- `revokeWithdrawAuthorization(grantee)`: Revokes the withdraw authorization that you gave `grantee`. The call reverts if `grantee` holds no withdraw authorization from you.
+- `withdrawDelegationRewardsWithAuthorization(delegator, validator)`: Withdraws the rewards of the delegation from `delegator` to `validator`. You call it as the grantee. The rewards go to the withdrawal address of `delegator`, not to you. Emits `DelegationRewardsWithdrawn`.
+- `withdrawValidatorCommissionWithAuthorization(validatorOperator)`: Withdraws the commission of the validator that `validatorOperator` operates. You call it as the grantee. The commission goes to the withdrawal address of `validatorOperator`, not to you. Emits `ValidatorCommissionWithdrawn`.
+
+<Info>A grant stays valid until it expires or the granter revokes it. Withdrawals do not consume it.</Info>
+
 ## Query methods
 
 ### rewards
@@ -264,7 +296,7 @@ Returns the reward information for a delegator across all validators.
 function rewards(address delegatorAddress) external view returns (Rewards rewards);
 ```
 
-<Info>Since v6.7.0, `rewards()` and the matching gRPC queries (`DelegationRewards` and `DelegationTotalRewards`) do not change distribution state. Repeated calls return the same result. Before v6.7.0, each call incremented the validator period. `debug_trace*` keeps the old behavior when it replays blocks from before v6.7.0.</Info>
+<Info>Since v6.7.0, `rewards()` and the matching queries (`DelegationRewards` and `DelegationTotalRewards`) do not change distribution state. Repeated calls return the same result. Before v6.7.0, each call incremented the validator period. A v6.8 node runs the current precompile when `debug_trace*` replays blocks from before the v6.8 upgrade, so it does not reproduce that increment. Trace those blocks on a v6.7 node in freeze mode.</Info>
 
 **Data structures:**
 
@@ -326,6 +358,46 @@ for (uint i = 0; i < userRewards.rewards.length; i++) {
     // Process rewards from reward.validator_address
 }
 ```
+
+### Other query methods
+
+These query methods are available since v6.7.0.
+
+```solidity
+function params() external view returns (DistributionParams memory params);
+function validatorOutstandingRewards(string memory validatorAddress) external view returns (Coin[] memory rewards);
+function validatorCommission(string memory validatorAddress) external view returns (Coin[] memory commission);
+function validatorSlashes(string memory validatorAddress, uint64 startingHeight, uint64 endingHeight, bytes memory pageKey) external view returns (Slash[] memory slashes, bytes memory nextKey);
+function delegationRewards(address delegatorAddress, string memory validatorAddress) external view returns (Coin[] memory rewards);
+function delegatorValidators(address delegatorAddress) external view returns (string[] memory validators);
+function delegatorWithdrawAddress(address delegatorAddress) external view returns (string memory withdrawAddress);
+function communityPool() external view returns (Coin[] memory pool);
+
+struct DistributionParams {
+    string communityTax;        // Decimal string
+    string baseProposerReward;  // Decimal string
+    string bonusProposerReward; // Decimal string
+    bool withdrawAddrEnabled;
+}
+
+struct Slash {
+    uint64 validatorPeriod;
+    string fraction;            // Decimal string
+}
+```
+
+- `params()`: Returns the distribution module parameters.
+- `validatorOutstandingRewards(validatorAddress)`: Returns the rewards that the validator and all its delegations have earned and not withdrawn.
+- `validatorCommission(validatorAddress)`: Returns the commission that the validator has earned and not withdrawn.
+- `validatorSlashes(validatorAddress, startingHeight, endingHeight, pageKey)`: Returns the validator's slash events between two block heights, inclusive. Since v6.8.0, the heights filter on the block height of each slash event, not on the validator period. Each `Slash` holds the validator period and the slashed fraction. The call reverts if `endingHeight` is lower than `startingHeight`. Pass empty bytes for the first page, then pass the returned `nextKey`.
+- `delegationRewards(delegatorAddress, validatorAddress)`: Returns the pending rewards of one delegation.
+- `delegatorValidators(delegatorAddress)`: Returns the addresses of the validators that the delegator delegates to.
+- `delegatorWithdrawAddress(delegatorAddress)`: Returns the delegator's withdrawal address in bech32 form.
+- `communityPool()`: Returns the community pool balance.
+
+`delegationRewards`, `delegatorValidators`, and `delegatorWithdrawAddress` revert if `delegatorAddress` has no associated Sei address.
+
+<Warning>Like `rewards()`, the `validatorOutstandingRewards`, `validatorCommission`, `delegationRewards`, and `communityPool` queries return amounts with 18-decimal precision (`DecCoins`). Each `Coin` has `decimals` set to 18. Divide by `1e18` for display. Withdrawn amounts use 6-decimal precision (usei).</Warning>
 
 ## Understanding decimal precision
 
@@ -424,70 +496,6 @@ contract ValidatorManager {
 ```
 
 ## Error handling
-
-
-## v6.8 query and authorization methods
-
-The v6.8 chain upgrade (#) expands the distribution precompile with read-only query methods and authorization-based withdrawal methods. The query methods run on a branched context and discard any state writes, so they are safe views even though the underlying distribution queriers can have side effects.
-
-### Interface additions
-
-```solidity
-interface IDistr {
-    struct DistributionParams {
-        string communityTax;
-        string baseProposerReward;
-        string bonusProposerReward;
-        bool withdrawAddrEnabled;
-    }
-
-    struct Slash {
-        uint64 validatorPeriod;
-        string fraction;
-    }
-
-    // Query methods
-    function communityPool() external view returns (Coin[] memory pool);
-    function params() external view returns (DistributionParams memory params);
-    function validatorOutstandingRewards(string memory validatorAddress) external view returns (Coin[] memory rewards);
-    function validatorCommission(string memory validatorAddress) external view returns (Coin[] memory commission);
-    function validatorSlashes(string memory validatorAddress, uint64 startingHeight, uint64 endingHeight, bytes memory pageKey) external view returns (Slash[] memory slashes, bytes memory nextKey);
-    function delegationRewards(address delegatorAddress, string memory validatorAddress) external view returns (Coin[] memory rewards);
-    function delegatorValidators(address delegatorAddress) external view returns (string[] memory validators);
-    function delegatorWithdrawAddress(address delegatorAddress) external view returns (string memory withdrawAddress);
-
-    // Authorization methods
-    function grantWithdrawAuthorization(address grantee, int64 expiration) external returns (bool success);
-    function revokeWithdrawAuthorization(address grantee) external returns (bool success);
-    function withdrawDelegationRewardsWithAuthorization(address delegator, string memory validator) external returns (bool success);
-    function withdrawValidatorCommissionWithAuthorization(address validatorOperator) external returns (bool success);
-}
-```
-
-### Query methods
-
-- **`communityPool()`** — Returns the current community pool balances as an array of `Coin` (18-decimal `DecCoins`, with `decimals` set to 18).
-- **`params()`** — Returns the distribution module parameters: `communityTax`, `baseProposerReward`, `bonusProposerReward` (decimal strings), and `withdrawAddrEnabled`.
-- **`validatorOutstandingRewards(validatorAddress)`** — Returns the outstanding (not-yet-withdrawn) rewards accrued to a validator, as `Coin[]`.
-- **`validatorCommission(validatorAddress)`** — Returns the accumulated commission for a validator, as `Coin[]`.
-- **`validatorSlashes(validatorAddress, startingHeight, endingHeight, pageKey)`** — Returns the paginated slash events for a validator within a block height range. `startingHeight` and `endingHeight` are block heights (inclusive on both ends), not validator periods — slash events are filtered by the block height at which they occurred. Each `Slash` contains the `validatorPeriod` and the slash `fraction` (a decimal string). Pass an empty `pageKey` for the first page and use the returned `nextKey` to page forward.
-- **`delegationRewards(delegatorAddress, validatorAddress)`** — Returns the pending rewards for a single delegation, as `Coin[]`.
-- **`delegatorValidators(delegatorAddress)`** — Returns the list of validator addresses a delegator is currently delegating to.
-- **`delegatorWithdrawAddress(delegatorAddress)`** — Returns the delegator's configured withdrawal address in Sei bech32 form.
-
-<Warning>As with `rewards()`, the reward and pool query methods return amounts with 18-decimal precision (`DecCoins`). Divide by `1e18` for display. Withdrawn amounts remain 6-decimal (usei).</Warning>
-
-### Authorization methods
-
-These methods let a granter authorize another account (the grantee) to withdraw rewards and commission on its behalf, using the native Cosmos authz module. Each EVM-facing permission is backed by one native grant per message type.
-
-- **`grantWithdrawAuthorization(grantee, expiration)`** — Grants the `grantee` authorization to withdraw delegation rewards and validator commission on behalf of the caller. `expiration` is a Unix timestamp (seconds) and must be after the current block time.
-- **`revokeWithdrawAuthorization(grantee)`** — Revokes a previously granted withdraw authorization for the `grantee`.
-- **`withdrawDelegationRewardsWithAuthorization(delegator, validator)`** — Withdraws the `delegator`'s delegation rewards from `validator`, executed by the caller under a prior authorization. Emits `DelegationRewardsWithdrawn` with the withdrawn amount.
-- **`withdrawValidatorCommissionWithAuthorization(validatorOperator)`** — Withdraws the commission for `validatorOperator`, executed by the caller under a prior authorization. Emits `ValidatorCommissionWithdrawn`.
-
-<Info>The authorized withdrawal methods share the same event and output path as the direct `withdrawDelegationRewards` and `withdrawValidatorCommission` methods; the difference is that execution is routed through the native authz module so the grant is consumed normally.</Info>
-
 
 This example shows common error scenarios and how to handle them:
 
