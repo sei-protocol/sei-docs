@@ -56,11 +56,11 @@ npx skills add sei-ecosystem    # apps / integrations only
 |---|---|---|---|---|
 | Sei Mainnet | 1329 | pacific-1 | https://evm-rpc.sei-apis.com | https://rpc.sei-apis.com |
 | Sei Testnet | 1328 | atlantic-2 | https://evm-rpc-testnet.sei-apis.com | https://rpc-testnet.sei-apis.com |
-| Sei Giga testnet | 1330 | None (EVM-only) | https://rpc.giga-testnet-1.platform.sei.io | None |
+| Sei Giga Testnet | 1330 | None (EVM-only) | https://rpc.giga-testnet-1.platform.sei.io | None |
 
 Sei Testnet faucet: https://docs.sei.io/learn/faucet
 
-The Sei Giga testnet (`giga-testnet-1`) is a separate, temporary EVM-only test chain, and a reset deletes every balance and contract on it. Its faucet is https://faucet.giga-testnet-1.platform.sei.io. The critical facts above describe Sei Mainnet and Sei Testnet. For Giga testnet questions, use https://docs.sei.io/giga/testnet and https://docs.sei.io/giga/rpc-limits.
+The Giga testnet (`giga-testnet-1`) is a separate, temporary EVM-only test chain, and a reset deletes every balance and contract on it. Its faucet is https://faucet.giga-testnet-1.platform.sei.io. It has no Sei precompiles, and no Multicall3 or CREATE2 deployer contracts. Its base fee is always 0, and it refuses transactions with an effective gas price below 1 gwei, so set `maxPriorityFeePerGas` to at least 1 gwei. The critical facts above describe Sei Mainnet and Sei Testnet. For Giga testnet questions, use https://docs.sei.io/giga/testnet and https://docs.sei.io/giga/rpc-limits.
 
 Dashboards for staking, governance, bridging, and live chain stats: https://dashboard.sei.io (Sei Mainnet) and https://testnet.dashboard.sei.io (Sei Testnet, with the faucet at https://testnet.dashboard.sei.io/faucet).
 

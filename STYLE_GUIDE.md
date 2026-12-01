@@ -63,6 +63,19 @@ The EVM section is the primary developer resource for building on Sei. It covers
 - **Reference**: Transactions, RPC reference, tokens, changelog, ecosystem contracts
 - **Hardware Wallets**: Ledger integration with Ethers
 
+### Sei Giga
+
+The Sei Giga tab comes right after the EVM tab. It covers Sei's next-generation architecture and the Giga testnet. Its pages live in `giga/`.
+
+**Contents include:**
+
+- **Overview**: What Sei Giga is, what is live today, the developer guide, the technical specification, and what Giga changes for node operators
+- **Giga Testnet**: How to connect to `giga-testnet-1`, how it differs from Sei Testnet, its RPC limits, and which RPC methods it serves
+
+The Giga testnet pages state the testnet build that they were checked against, and which values come from live calls rather than from the build's code. When the testnet is upgraded or reset, check the RPC limits and the RPC method list against the live RPC again. The same testnet values also appear in `learn/dev-chains.mdx`, `learn/faucet.mdx`, `evm/networks.mdx`, `ai/sei-skill/index.mdx`, `snippets/add-sei-button.jsx`, `skill.md`, and `scripts/generate-llms.mjs`. Update those files in the same change.
+
+In prose, call the network "the Giga testnet", and use `giga-testnet-1` where you need its identifier. Use "Sei Giga Testnet" only as a display name: in page titles, the wallet label, and chain definitions. When the testnet gets its public name, search for both forms.
+
 ### Cookbook
 
 The Cookbook tab holds short, task-focused recipes, such as "Read a balance", "Send SEI", and "Listen to events". Each recipe does one task from start to finish. Put new recipes in `evm/cookbook/`. The older example pages stay in `evm/evm-parity/examples/` so that their URLs do not change.
@@ -89,17 +102,6 @@ The Operate section covers topics related to running Sei infrastructure. This is
 
 - **Node Operations**: Overview, Seictl setup, statesync, snapshot sync, node types, troubleshooting, API configuration, validators, oracle price feeder
 - **Advanced Operations**: Configuration & monitoring, Giga SS Store migration, frozen nodes, technical reference
-
-### Sei Giga
-
-The Sei Giga tab covers Sei's next-generation architecture and the public Giga testnet. Its pages live in `giga/`.
-
-**Contents include:**
-
-- **Overview**: What Sei Giga is, the developer guide, and the technical specification
-- **Giga Testnet**: How to connect to `giga-testnet-1`, its RPC limits, and which RPC methods it serves
-
-The Giga testnet pages state the testnet build that they were checked against. When the testnet is upgraded, check the RPC limits and the RPC method list against the live RPC again.
 
 ## Style Guidelines
 
