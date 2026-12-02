@@ -1,13 +1,15 @@
 // GigaAutobahnWalkthrough — a steppable, animated walk through the initial
-// Autobahn transaction flow (before Sedna). Readers press Play, or step with
-// Back, Next, and the step dots.
+// Autobahn transaction flow (before Sedna). It starts playing when it scrolls
+// into view and pauses while it is off screen. Readers can also use Play,
+// Pause, Back, Next, and the step dots.
 //
 // Mintlify notes: module-level declarations crash in Mintlify, so every
 // constant lives inside the component. Mintlify compiles only Tailwind classes
 // written literally in a className attribute, and it does not apply dark:bg-*
 // or dark:border-* on snippet containers, so surfaces use translucent inline
 // styles and the SVG draws with currentColor. Under prefers-reduced-motion,
-// steps change without animated transitions.
+// the walkthrough does not start on its own, and steps change without
+// animated transitions.
 //
 // Usage in MDX:
 //   import { GigaAutobahnWalkthrough } from '/snippets/giga-autobahn-walkthrough.jsx';
@@ -70,6 +72,10 @@ export const GigaAutobahnWalkthrough = () => {
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [reduced, setReduced] = useState(false);
+  const rootRef = useRef(null);
+  const playingRef = useRef(false);
+  const auto = useRef({ armed: true, resume: false });
+  playingRef.current = playing;
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return undefined;
@@ -87,15 +93,38 @@ export const GigaAutobahnWalkthrough = () => {
       setPlaying(false);
       return undefined;
     }
-    const timer = setTimeout(() => setStep(step + 1), 2600);
+    const timer = setTimeout(() => setStep(step + 1), 2000);
     return () => clearTimeout(timer);
   }, [playing, step]);
 
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry.intersectionRatio >= 0.45) {
+          const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
+          auto.current = { armed: false, resume: false };
+        } else if (!entry.isIntersecting && playingRef.current) {
+          setPlaying(false);
+          auto.current = { armed: false, resume: true };
+        }
+      },
+      { threshold: [0, 0.5] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
   const go = (next) => {
+    auto.current = { armed: false, resume: false };
     setPlaying(false);
     setStep(Math.max(0, Math.min(last, next)));
   };
   const togglePlay = () => {
+    auto.current = { armed: false, resume: false };
     if (playing) {
       setPlaying(false);
       return;
@@ -104,8 +133,8 @@ export const GigaAutobahnWalkthrough = () => {
     setPlaying(true);
   };
 
-  const motion = reduced ? 'none' : 'transform 800ms cubic-bezier(0.4, 0, 0.2, 1), opacity 500ms ease';
-  const fade = reduced ? 'none' : 'opacity 500ms ease';
+  const motion = reduced ? 'none' : 'transform 600ms cubic-bezier(0.4, 0, 0.2, 1), opacity 400ms ease';
+  const fade = reduced ? 'none' : 'opacity 400ms ease';
   const shown = (visible) => ({ opacity: visible ? 1 : 0, transition: fade });
 
   const dot =
@@ -142,7 +171,7 @@ export const GigaAutobahnWalkthrough = () => {
   });
 
   return (
-    <div className="not-prose w-full my-5">
+    <div ref={rootRef} className="not-prose w-full my-5">
       <div className="rounded-xl border p-4 text-neutral-800 dark:text-neutral-200" style={{ borderColor: hairline, backgroundColor: 'rgba(128, 128, 128, 0.05)' }}>
         <div className="overflow-x-auto">
           <svg viewBox="0 0 900 290" role="img" aria-label="Autobahn transaction flow: a transaction goes from your wallet to an RPC node and into one validator's lane, gets a Proof of Availability, is ordered by a consensus cut, merged with the other lanes, executed, and attested" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
@@ -224,7 +253,7 @@ export const GigaAutobahnWalkthrough = () => {
         </div>
 
         <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0" aria-live="polite">
+          <div className="min-w-0" aria-live={playing ? 'off' : 'polite'}>
             <div className="text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
               Step {step + 1} of {steps.length}
             </div>
@@ -264,7 +293,7 @@ export const GigaAutobahnWalkthrough = () => {
           ))}
         </div>
       </div>
-      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">The initial Autobahn flow before Sedna, as the whitepaper describes it. Press Play, or step through with Back and Next.</div>
+      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">The initial Autobahn flow before Sedna, as the whitepaper describes it. Use Play and Pause, or step through with Back and Next.</div>
     </div>
   );
 };
