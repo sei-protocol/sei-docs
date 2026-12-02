@@ -42,7 +42,6 @@ The Learn section contains general information about Sei and its ecosystem. This
 **Contents include:**
 
 - **Getting Started**: About Sei, user quickstart, chain info, token standards, gas, account linking
-- **Sei Giga Platform**: Overview, technical specs, and developer guide for Sei's next-generation architecture
 - **Core Architecture**: Consensus (Twin Turbo), parallel execution, and storage (SeiDB)
 - **Network Tools & Providers**: Wallets, RPC providers, block explorers, faucet, indexers
 - **Governance**: Overview, proposals, and staking
@@ -63,6 +62,19 @@ The EVM section is the primary developer resource for building on Sei. It covers
 - **Ecosystem Tutorials**: Indexers, wallet integrations, bridging, AI tooling, oracles, VRF
 - **Reference**: Transactions, RPC reference, tokens, changelog, ecosystem contracts
 - **Hardware Wallets**: Ledger integration with Ethers
+
+### Sei Giga
+
+The Sei Giga tab comes right after the EVM tab. It covers Sei's next-generation architecture and the Giga testnet. Its pages live in `giga/`.
+
+**Contents include:**
+
+- **Overview**: What Sei Giga is, what is live today, the developer guide, the technical specification, and what Giga changes for node operators
+- **Giga Testnet**: How to connect to `giga-testnet-1`, how it differs from Sei Testnet, its RPC limits, and which RPC methods it serves
+
+The Giga testnet pages state the testnet build that they were checked against, and which values come from live calls rather than from the build's code. When the testnet is upgraded or reset, check the RPC limits and the RPC method list against the live RPC again. The same testnet values also appear in `learn/dev-chains.mdx`, `learn/faucet.mdx`, `evm/networks.mdx`, `ai/sei-skill/index.mdx`, `snippets/add-sei-button.jsx`, `skill.md`, and `scripts/generate-llms.mjs`. Update those files in the same change.
+
+In prose, call the network "the Giga testnet", and use `giga-testnet-1` where you need its identifier. Use "Sei Giga Testnet" only as a display name: in page titles, the wallet label, and chain definitions. When the testnet gets its public name, search for both forms.
 
 ### Cookbook
 

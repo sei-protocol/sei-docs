@@ -1,0 +1,85 @@
+---
+title: 'Sei Giga for Node Operators'
+sidebarTitle: 'Node Operators'
+description: "What Sei Giga changes for node operators: the Giga executor, FlatKV, the Giga SS Store, and Autobahn nodes, with each one's status and settings."
+keywords: ['sei giga node', 'giga executor', 'flatkv', 'giga ss store', 'evm-ss-split', 'autobahn node', 'giga mode', 'hashvault', 'sc-write-mode', 'numkeystomigrateperblock']
+---
+
+Sei Giga reaches node operators as separate components that ship in `seid` releases. Some run on every Sei Mainnet node today, one is opt-in, and Autobahn runs only on Autobahn networks such as the [Giga testnet](/giga/testnet). This page maps each component to its status and to the page where you configure it. The Nodes tab documents the settings for each release.
+
+| Component | What it does | Status on Sei Mainnet | What you do |
+| --- | --- | --- | --- |
+| [Giga executor](#giga-executor) | Runs EVM transactions on the Giga execution path, in parallel with optimistic concurrency control (OCC) | On by default since v6.6 | Nothing, unless you opt out |
+| [FlatKV state commitment](#flatkv-state-commitment) | Moves state from memiavl into FlatKV, which commits it with a lattice hash | EVM state migrated in October 2026. The phase for the other modules has not started | Keep the default `auto` write mode |
+| [Giga SS Store](#giga-ss-store) | Moves EVM data in the state store into its own database | Opt-in for RPC nodes | Turn it on with a fresh state sync |
+| [Autobahn nodes](#autobahn-nodes) | Run Autobahn consensus with the EVM-only executor | Not active | Nothing on Sei Mainnet |
+
+<Warning>Follow the release notes and the [node configuration reference](/node/node-operators#giga-storage-and-giga-executor) for the release you run. Do not change Giga settings based on roadmap status.</Warning>
+
+## Giga executor
+
+The Giga executor is the first phase of Ares, Giga's execution rebuild. Since v6.6, newly generated configurations, and configurations that omit these fields, run EVM transactions on the Giga execution path with OCC. When the Giga path meets a case that it does not support, that one transaction reruns on the v2 path. Which transactions are eligible depends on the release.
+
+```toml app.toml
+[giga_executor]
+enabled = true
+occ_enabled = true
+```
+
+To opt out, set both fields to `false`. Before you change either one, read the operator instructions for your release.
+
+## FlatKV state commitment
+
+FlatKV is the flat key-value store of Eidos, Giga's storage rebuild. When a module moves into FlatKV, its contribution to the app hash changes from the memiavl IAVL root to FlatKV's lattice hash. Every validator must switch at the same block, so governance runs the migration. Nodes follow it without a restart or a config change.
+
+- **The EVM phase is complete on Sei Mainnet.** [Proposal 126](https://seistream.app/proposals/126) started moving EVM state from memiavl to FlatKV at 1,000 keys per block. After the migration completed, [Proposal 127](https://seistream.app/proposals/127) reset `NumKeysToMigratePerBlock` to `0` in October 2026. Sei Testnet completed the same migration earlier in October.
+- **The phase for the other modules has not started.** v6.8 added `migrate_cosmos`, which moves every other module, including `bank/`, into FlatKV. The v6.8 upgrade set `MigrateCosmosEnabled` to `true`. The same `NumKeysToMigratePerBlock` parameter paces this phase, and it is `0` on both networks, so no keys move until governance raises it.
+- **Keep the default `auto` write mode.** A node pinned to `memiavl_only` does not follow the migration, so it diverges from the network when a phase starts. Since v6.7.1, a node refuses to start when a pinned mode disagrees with the migration state on disk.
+- **State proofs.** FlatKV has no proof builder, so nodes stopped serving state proofs for the `evm` store when its migration started. Since v6.8, nodes reject every ABCI state-proof query unless you set `sc-enable-state-proof = true` under `[state-commit]`.
+
+For the write modes and the rollback limits, see the [FlatKV EVM SC migration flow](/node/giga-storage-migration#flatkv-evm-sc-migration-flow). To inspect FlatKV on your node, see [Reporting FlatKV EVM migration status](/node/technical-reference#reporting-flatkv-evm-migration-status) and [Auditing FlatKV snapshot lattice hashes](/node/technical-reference#auditing-flatkv-snapshot-lattice-hashes). If a rollback fails, see [Rollback target below the FlatKV history floor](/node/troubleshooting#rollback-target-below-the-flatkv-history-floor).
+
+## Giga SS Store
+
+The Giga SS Store moves the EVM data of the state store, the layer that serves historical queries, into its own database. Non-EVM modules then stop paying for EVM write amplification. The app hash and consensus do not change.
+
+```toml app.toml
+[state-store]
+evm-ss-split = true
+```
+
+- The Giga SS Store is supported on RPC nodes only. Validators and archive nodes are not covered yet.
+- To turn it on, start from a fresh state sync, or from a data-directory snapshot of a node that already runs it. If you only flip the setting on a node with existing data, the node fails its startup safety checks.
+
+The steps, the startup checks, and the rollback are in the [Giga SS Store Migration Guide](/node/giga-storage-migration).
+
+## Autobahn nodes
+
+A node runs Autobahn, which the configuration reference calls Giga mode, when `autobahn-config-file` in `config.toml` names an Autobahn committee file. Autobahn is not active on Sei Mainnet or Sei Testnet. It runs on the Giga testnet, whose validator set is fixed at genesis.
+
+In Giga mode, a node:
+
+- Runs the EVM-only executor and serves only the EVM JSON-RPC, on the ports set in `[giga.execution]`: 8545 for HTTP and 8546 for WebSocket by default. The Tendermint RPC, REST, and gRPC are off.
+- Replaces the CometBFT mempool with the Autobahn producer mempool, which admits each sender's EVM transactions in strict nonce order.
+- Turns off the consensus reactor, state sync, and block sync.
+- Reads its storage, execution, and RPC settings from the `[giga.storage]`, `[giga.execution]`, and `[giga.rpc]` sections of `app.toml`.
+- Runs HashVault, which halts the node before it commits a second app hash for the same height.
+- Refuses to start with a freeze height, with the error `freeze height is not supported with Autobahn`.
+
+Generate the committee file with `seid tendermint gen-autobahn-config`. An Autobahn committee has at most 100 validators.
+
+| Topic | Where to read |
+| --- | --- |
+| The committee file and `seid tendermint gen-autobahn-config` | [Autobahn (GigaRouter) config generation](/node/technical-reference#autobahn-gigarouter-config-generation) |
+| Per-block limits, the producer mempool, and network message limits | [Giga mode behavior and per-block limits](/node/technical-reference#giga-mode-behavior-and-per-block-limits) |
+| Defaults for `autobahn-config-file` and the `[giga.*]` sections | [Default configurations](/node/node-operators#default-configurations) |
+| HashVault | [HashVault app-hash equivocation guard](/node/technical-reference#hashvault-app-hash-equivocation-guard) and [HashVault app-hash equivocation panic](/node/troubleshooting#hashvault-app-hash-equivocation-panic) |
+| The `[giga.rpc]` limits as the Giga testnet serves them | [Giga testnet RPC limits](/giga/rpc-limits) |
+
+## Related
+
+- [Sei Giga overview](/giga): where each Giga component runs today
+- [Sei Giga technical specification](/giga/specs): the storage, execution, and consensus design
+- [Node operations](/node/node-operators): installing, configuring, and upgrading a Sei node
+
+_Last updated December 2026, based on the sei-chain v6.8.0 release and the Sei Mainnet governance record._

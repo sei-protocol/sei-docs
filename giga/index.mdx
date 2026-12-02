@@ -12,8 +12,18 @@ Sei Giga will be the next generation of the Sei protocol after the Giga Upgrade.
 On an internal devnet of 40 nodes across 20 regions, Giga sustained more than 5 gigagas per second (5 billion gas per second). At that throughput, ordering finality was under 250 ms. The separate public-testnet roadmap target is 200,000 TPS. Giga will ship as a series of in-place upgrades to the live Sei network, not as a new chain.
 
 <Info>
-  **Status (August 2026):** The [Giga whitepaper v2.0](https://arxiv.org/abs/2505.14914) was published in June 2026. The mandatory [Sei v6.6 release](https://github.com/sei-protocol/sei-chain/releases/tag/v6.6.0) brought the first execution (Ares) and storage (Eidos) components to Sei Mainnet on August 4. Ares became the default execution path for upgraded nodes. Eidos storage migration remains phased and operator-controlled. Broader Eidos and Ares work continues, and the Autobahn consensus testnet is the next milestone on the [official roadmap](https://giga.seilabs.io). Functionality not yet activated remains forward-looking and subject to change.
+  **Status (December 2026):** Giga is shipping in stages, and the first stages run on Sei Mainnet today:
+
+  - **Ares (execution).** The mandatory [Sei v6.6 release](https://github.com/sei-protocol/sei-chain/releases/tag/v6.6.0) made the Giga executor the default execution path on August 4.
+  - **Eidos (storage).** In October, a governance-run migration ([Proposals 126](https://seistream.app/proposals/126) and [127](https://seistream.app/proposals/127)) moved Sei Mainnet's EVM state from memiavl into FlatKV, Eidos's flat store. [v6.8](https://github.com/sei-protocol/sei-chain/releases/tag/v6.8.0) added a phase for the remaining modules, which has not started.
+  - **Autobahn (consensus).** Autobahn is not active on Sei Mainnet. It runs on `giga-testnet-1`, an early test network for builders. The Autobahn testnet milestone on the [official roadmap](https://giga.seilabs.io) is still marked as coming soon.
+
+  The [Giga whitepaper v2.0](https://arxiv.org/abs/2505.14914) was published in June 2026. Functionality that is not active yet remains forward-looking and subject to change.
 </Info>
+
+<Card horizontal title="Try Giga on the Giga testnet" icon="flask" href="/giga/testnet">
+  `giga-testnet-1` is an early, temporary test chain with EVM chain ID `1330`. It runs Autobahn consensus and Giga's EVM-only execution stack. Connect to it, get test SEI, and check how it differs from Sei Testnet before you build.
+</Card>
 
 ## Sei Giga at a glance
 
@@ -27,7 +37,7 @@ On an internal devnet of 40 nodes across 20 regions, Giga sustained more than 5 
 | Execution            | Asynchronous, after ordering finality. Block-STM-style parallel EVM with optimistic concurrency control               |
 | State commitment     | Lattice-hash divergence digests over each block's write log (no Merkle state root on the hot path)                    |
 | State proofs         | Block Update Digests (BUDs). Proof cost scales with per-block updates, not total state size                           |
-| Transaction ingress  | No traditional public mempool. Before Sedna, complete transactions route to validator lanes. The later [Sedna](/learn/sei-giga-specs#sedna-private-dissemination) milestone introduces coded symbol bundles |
+| Transaction ingress  | No traditional public mempool. Before Sedna, complete transactions route to validator lanes. The later [Sedna](/giga/specs#sedna-private-dissemination) milestone introduces coded symbol bundles |
 | EVM compatibility    | Will be equivalent to Ethereum mainnet except EIP-4844 blobs, `PREVRANDAO`, the state root, the block gas limit, and the fee mechanism |
 | Security model       | Whitepaper model: BFT with `n = 3f + 1` replicas. Live implementation thresholds are stake-weighted. Under the stated assumptions, safety does not depend on network timing, and liveness requires network stabilization |
 | Delivery             | Phased, in-place upgrades of the live Sei network that keep the existing chain ID                                      |
@@ -57,7 +67,7 @@ Giga will order transactions with [Autobahn](https://arxiv.org/abs/2401.10369), 
 
 <GigaProposerComparison />
 
-The whitepaper's design goal is for dissemination throughput to scale with participating validator bandwidth instead of one leader's connection. It reports more than 50 times Tendermint's throughput in its evaluated setup while retaining the stated BFT assumptions. The full protocol and assumptions are in the [consensus specification](/learn/sei-giga-specs#consensus-autobahn).
+The whitepaper's design goal is for dissemination throughput to scale with participating validator bandwidth instead of one leader's connection. It reports more than 50 times Tendermint's throughput in its evaluated setup while retaining the stated BFT assumptions. The full protocol and assumptions are in the [consensus specification](/giga/specs#consensus-autobahn).
 
 ### Asynchronous execution and state attestation
 
@@ -80,7 +90,7 @@ After ordering is final, each block will execute across all CPU cores with optim
 - A validation phase will detect conflicts (a transaction read or wrote state that an earlier-ordered transaction wrote). It will then re-execute only the conflicting transactions.
 - The committed result will be identical to sequential execution in block order. Under sustained contention, the engine will fall back to sequential execution with unchanged semantics.
 
-Sei Labs' research found that [64.85% of historical Ethereum transactions could have been parallelized](https://blog.sei.io/research-64-85-of-ethereum-transactions-can-be-parallelized/) this way. Contract-level guidance for maximizing parallelism is in the [developer guide](/learn/sei-giga-developers#writing-parallel-friendly-contracts).
+Sei Labs' research found that [64.85% of historical Ethereum transactions could have been parallelized](https://blog.sei.io/research-64-85-of-ethereum-transactions-can-be-parallelized/) this way. Contract-level guidance for maximizing parallelism is in the [developer guide](/giga/developers#writing-parallel-friendly-contracts).
 
 ### Flat storage and lattice hashes
 
@@ -91,7 +101,7 @@ Giga's storage layer is designed for a network that will produce petabytes of ne
 - Block Update Digests (BUDs): Merkle proofs over per-block updates will replace global state proofs. Proof cost will then scale with how much a block changed, not with the total size of the state. Light clients and bridges will consume these attested digests.
 - Tiered storage: recent, hot data will live on local high-performance SSDs. Historical data will move to a distributed columnar store for analytics and audit workloads.
 
-Sei v6.6 shipped the first [Eidos](#how-will-sei-giga-ship) support for separating EVM history into dedicated storage. Node migration remains phased and operator-controlled. The FlatKV and lattice-hash state-commitment model described above remains a later phase. Its code is operator-gated and off by default. Details are in the [storage specification](/learn/sei-giga-specs#storage).
+Part of this storage layer already runs on Sei Mainnet. Since a governance-run migration completed in October 2026, EVM state lives in FlatKV, and its contribution to the app hash is a lattice hash instead of a memiavl Merkle root. The other modules move to FlatKV in a later phase, which shipped in v6.8 and has not started. The [Giga SS Store](/node/giga-storage-migration), a dedicated EVM state store for historical queries, is opt-in for RPC nodes. Per-block write-log digests and BUDs are not active on Sei Mainnet. Details are in the [storage specification](/giga/specs#storage).
 
 ## What will change from today's Sei?
 
@@ -100,9 +110,9 @@ Sei v6.6 shipped the first [Eidos](#how-will-sei-giga-ship) support for separati
 | Block proposal   | One proposer per height                                                     | Every validator will propose concurrently in its own lane                                  |
 | Consensus        | [Twin Turbo Consensus](/learn/twin-turbo-consensus) (optimized Tendermint), ~400 ms | Autobahn: PoA-certified lanes with cut-of-tips ordering, effective 1.5-round-trip steady-state cadence, sub-250 ms measured ordering finality |
 | Execution        | Interleaved with consensus, optimistically parallel ([OCC](/learn/parallelization-engine)) | Fully asynchronous after ordering finality, with Block-STM-style OCC                       |
-| State commitment | Merkle app hash ([SeiDB](/learn/seidb): memiavl)                             | Lattice-hash divergence digests attested after execution, with no Merkle root on the hot path |
-| State proofs     | IAVL/Merkle proofs                                                          | Block Update Digests (BUDs) with a governance-set proof window                             |
-| Mempool          | Gossiped mempool                                                            | No public gossiped mempool. Complete transactions route to lanes before Sedna. The later [Sedna](/learn/sei-giga-specs#sedna-private-dissemination) milestone adds coded-fragment ingress |
+| State commitment | Merkle app hash from memiavl ([SeiDB](/learn/seidb)). Since October 2026, EVM state is committed by a FlatKV lattice hash | Lattice-hash divergence digests attested after execution, with no Merkle root on the hot path |
+| State proofs     | No EVM state proofs: `eth_getProof` is not supported, and FlatKV has no proof builder | Block Update Digests (BUDs) with a governance-set proof window                             |
+| Mempool          | Gossiped mempool                                                            | No public gossiped mempool. Complete transactions route to lanes before Sedna. The later [Sedna](/giga/specs#sedna-private-dissemination) milestone adds coded-fragment ingress |
 | Fee model        | EIP-1559-style base fee + priority fee to the proposer                      | Three-part fees (1559-style execution fee, ordering fee, distribution fee), with tips socialised across validators |
 | Chain surface    | EVM + legacy Cosmos modules                                                 | EVM-only stack (through [SIP-3](/learn/sip-03-migration))                                  |
 
@@ -111,7 +121,7 @@ Sei v6.6 shipped the first [Eidos](#how-will-sei-giga-ship) support for separati
 Giga will have no traditional public mempool. The initial Autobahn flow and the later Sedna flow differ:
 
 - Before Sedna activates, an RPC node will route the complete signed transaction to a validator proposal lane.
-- After the [Sedna](/learn/sei-giga-specs#sedna-private-dissemination) milestone activates, ingress will distribute coded symbol bundles across selected lanes. Executors will reconstruct the transaction after the finalized symbols cross the decode threshold. The resulting privacy depends on the coding parameters and adversary assumptions described in the Sedna paper.
+- After the [Sedna](/giga/specs#sedna-private-dissemination) milestone activates, ingress will distribute coded symbol bundles across selected lanes. Executors will reconstruct the transaction after the finalized symbols cross the decode threshold. The resulting privacy depends on the coding parameters and adversary assumptions described in the Sedna paper.
 
 <GigaTxJourney />
 
@@ -124,7 +134,7 @@ The diagram and steps below describe the initial Autobahn flow before Sedna:
 5. Each executing validator or full node will merge the cut into one sequence with the deterministic tip-priority rule. It will drop duplicates by hash and execute the result in parallel. Duplicate copies will not execute and will not pay execution costs twice.
 6. Validators will attest to the block's divergence digest in a later block. This is state attestation finality.
 
-The [developer guide](/learn/sei-giga-developers#finality-on-giga-which-signal-to-wait-for) explains which finality signal to use for each use case.
+The [developer guide](/giga/developers#finality-on-giga-which-signal-to-wait-for) explains which finality signal to use for each use case.
 
 ## How will Giga handle MEV and fees?
 
@@ -133,13 +143,13 @@ Multi-Proposer chains remove the single sequencer's private block-building monop
 - The merge rule will be deterministic. The order of transactions within a committed cut will be a pure function of lane contents. Lanes will sort by their highest included tip, intra-lane order will be preserved, and duplicates will be dropped. Arrival timing and proposer discretion will have no effect on the order.
 - Under the proposed design, priority fees from each epoch will be pooled and distributed to validators by stake and measured liveness. They will not be paid directly to the carrying proposer. Copying a high-tip transaction into another lane would not earn an extra protocol fee. Routing through a specific proposer would not receive a direct protocol payment. Side payments remain outside the current specification. A tip determines position under the protocol's merge rule.
 - Fees will come in three parts: an EIP-1559-style execution fee, a strictly enforced ordering fee (the priority fee), and a distribution fee on duplicate submissions. Duplicates will be dropped at merge time, and only one copy will execute. The other copies will receive a partial tip refund.
-- Sedna is intended to add pre-execution privacy. Transactions will travel through [Sedna](/learn/sei-giga-specs#sedna-private-dissemination) as coded symbol bundles spread across selected lanes. The privacy guarantee will depend on the coding parameters and the number of colluding lanes.
+- Sedna is intended to add pre-execution privacy. Transactions will travel through [Sedna](/giga/specs#sedna-private-dissemination) as coded symbol bundles spread across selected lanes. The privacy guarantee will depend on the coding parameters and the number of colluding lanes.
 
-For the full mechanism, see [MEV and fee design](/learn/sei-giga-specs#mev-and-fee-design).
+For the full mechanism, see [MEV and fee design](/giga/specs#mev-and-fee-design).
 
 ## How will Sei Giga ship?
 
-Giga will arrive as a sequence of named upgrades to the live Sei network ([Sei Labs, July 2026](https://blog.sei.io/the-giga-whitepaper-2/)). The canonical tracker is [giga.seilabs.io](https://giga.seilabs.io). Status as of August 2026:
+Giga will arrive as a sequence of named upgrades to the live Sei network ([Sei Labs, July 2026](https://blog.sei.io/the-giga-whitepaper-2/)). The canonical tracker is [giga.seilabs.io](https://giga.seilabs.io). Status as of December 2026:
 
 <GigaRoadmapTrack />
 
@@ -148,20 +158,30 @@ Giga will arrive as a sequence of named upgrades to the live Sei network ([Sei L
 | Giga whitepaper v1     | Initial specification ([arXiv 2505.14914](https://arxiv.org/abs/2505.14914)), MEV formalization ([arXiv 2511.13080](https://arxiv.org/abs/2511.13080)) | Complete |
 | Internal devnet        | Geo-distributed devnet sustaining [5 gigagas/s with Autobahn](https://seiresearch.io/articles/sei-giga-achieving-5-gigagas-with-autobahn-consensus) | Complete |
 | Giga whitepaper v2     | Revised spec (June 2026): sub-250 ms finality, Sedna, BUDs, fee model, post-quantum path            | Complete |
-| Eidos upgrade          | Storage rebuild. Sei v6.6 shipped the first migration support, and node rollout and broader storage work continue | In progress (first components shipped) |
+| Eidos upgrade          | Storage rebuild. Sei v6.6 shipped the first migration support. Sei Mainnet's EVM state moved to FlatKV in October 2026, and v6.8 added the phase for the remaining modules | In progress (EVM state on FlatKV) |
 | Ares upgrade           | Execution rebuild. The first phase activated in v6.6 with per-transaction v2 fallback, and broader execution work continues | In progress (first phase live) |
-| SIP-3                  | Pre-Giga consolidation to an EVM-only stack (see the [migration guide](/learn/sip-03-migration)) | In progress |
+| SIP-3                  | Pre-Giga consolidation to an EVM-only stack. IBC is closed, and v6.8 removed the oracle, tokenfactory, and vesting modules and retired pointer creation (see the [migration guide](/learn/sip-03-migration)) | In progress |
 | Autobahn testnet       | Multi-Proposer, order-first consensus with asynchronous state on a public testnet, with a target of 200,000 TPS and 400 ms finality. A final consensus whitepaper will accompany it | Coming soon |
 | Autobahn mainnet       | The live Sei network will upgrade to Autobahn consensus                                            | Coming soon |
 | Sedna upgrade          | Private transaction dissemination (the "private mempool" milestone): transaction fragments will spread across lanes and be reassembled only after ordering | Coming soon |
 | Hermes testnet         | Next-generation consensus beyond Autobahn (whitepaper forthcoming)                                 | Coming soon |
 | Hermes mainnet         | Hermes will merge into Sei Mainnet                                                                 | Coming soon |
 
-Sei v6.6 brought the first Ares and Eidos components to Sei Mainnet at upgrade height `224201091` on August 4, 2026. Ares became the default execution path for upgraded nodes. Eidos migration remains phased and operator-controlled. Autobahn consensus, FlatKV and lattice-hash state commitment, and Sedna remain separate milestones or operator-gated work. Node operators should follow the [release-specific configuration reference](/node/node-operators#giga-storage-and-giga-executor) and not infer settings from roadmap status.
+### Where Giga runs today
 
-<Warning>
-  There is no public Giga testnet yet (as of August 2026). There is therefore no separate Giga chain ID, RPC endpoint, or faucet. Anything that claims otherwise is not official. Current network endpoints remain those of [Sei Mainnet and Sei Testnet](/learn/dev-chains).
-</Warning>
+| Component | Sei Mainnet | Giga testnet |
+| --- | --- | --- |
+| Giga executor (Ares) | Default execution path since v6.6 (upgrade height `224201091`, August 4, 2026), with OCC and a per-transaction v2 fallback | EVM-only executor with Block-STM-style OCC |
+| FlatKV storage (Eidos) | Holds EVM state since October 2026. The phase for the remaining modules shipped in v6.8 and has not started | Holds all state |
+| Autobahn consensus | Not active. Sei Mainnet runs [Twin Turbo Consensus](/learn/twin-turbo-consensus) | Active, with a validator set fixed at genesis |
+| Chain surface | EVM plus the remaining Cosmos modules while [SIP-3](/learn/sip-03-migration) continues | EVM JSON-RPC only, with no Cosmos endpoints and no Sei precompiles |
+| Sedna and the three-part fee model | Not active | Not active |
+
+The Giga testnet is an early network for builders, separate from the Autobahn testnet milestone above, which the official roadmap still lists as coming soon. Node operators should follow the [release-specific configuration reference](/node/node-operators#giga-storage-and-giga-executor) and not infer settings from roadmap status. [Giga for node operators](/giga/node-operators) maps each component to its settings.
+
+<Info>
+  You can try Giga today on `giga-testnet-1`. It is a separate, temporary test chain with EVM chain ID `1330`, its own RPC endpoint, and its own faucet. It is not Sei Testnet. For endpoints and setup, see [Connect to the Giga testnet](/giga/testnet). Before you build against it, read the [RPC limits](/giga/rpc-limits).
+</Info>
 
 ## Performance claims and targets
 
@@ -180,11 +200,23 @@ Each row gives its source and date. Devnet figures are Sei Labs' internal measur
 ## Learn more
 
 <CardGroup cols={2}>
-  <Card horizontal title="Technical specification" icon="file-lines" href="/learn/sei-giga-specs">
+  <Card horizontal title="Giga testnet" icon="flask" href="/giga/testnet">
+    Connect to `giga-testnet-1`: chain ID, RPC and WebSocket endpoints, and the faucet.
+  </Card>
+  <Card horizontal title="RPC limits" icon="gauge-high" href="/giga/rpc-limits">
+    Every cap the Giga testnet RPC enforces, and the error that each one returns.
+  </Card>
+  <Card horizontal title="Technical specification" icon="file-lines" href="/giga/specs">
     The full protocol spec: Autobahn, asynchronous execution, storage, MEV and fee design, security model, and glossary.
   </Card>
-  <Card horizontal title="Developer guide" icon="code" href="/learn/sei-giga-developers">
+  <Card horizontal title="Developer guide" icon="code" href="/giga/developers">
     What will change for contracts and dApps: finality semantics, fees, proofs, and parallel-friendly patterns.
+  </Card>
+  <Card horizontal title="Giga for node operators" icon="server" href="/giga/node-operators">
+    Each Giga component, its status on Sei Mainnet, and where you configure it.
+  </Card>
+  <Card horizontal title="RPC methods" icon="table" href="/giga/rpc-methods">
+    Which JSON-RPC methods the Giga testnet serves, and which ones fail.
   </Card>
   <Card horizontal title="Giga whitepaper v2.0" icon="scroll" href="https://arxiv.org/abs/2505.14914">
     The canonical specification on arXiv, by Marsh, Landers, Jog, and Ranchal-Pedrosa (June 2026).
@@ -204,4 +236,4 @@ Each row gives its source and date. Devnet figures are Sei Labs' internal measur
   **Disclaimer:** The roadmap is subject to change based on development progress, market feedback, and other factors. Actual timelines, figures, and outcomes may vary.
 </Warning>
 
-_Last updated August 2026_
+_Last updated December 2026_
