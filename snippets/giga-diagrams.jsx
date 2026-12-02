@@ -127,51 +127,6 @@ export const GigaAsyncPipeline = () => {
   );
 };
 
-export const GigaTxJourney = () => {
-  const ink = 'currentColor';
-  const accent = 'var(--sei-maroon-50)';
-  const gold = 'var(--sei-diagram-gold, var(--sei-gold-100))';
-  const steps = [
-    { t: 'submit', s: 'to any RPC node' },
-    { t: 'lane', s: 'validator includes it' },
-    { t: 'PoA', s: 'availability threshold' },
-    { t: 'ordered', s: 'cut committed' },
-    { t: 'executed', s: 'merged, run in parallel' },
-    { t: 'attested', s: '2/3 voting-power digest' }
-  ];
-  return (
-    <div className="not-prose w-full my-5">
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
-        <svg viewBox="0 0 900 168" role="img" aria-label="Transaction journey from submission to attestation" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
-          <defs>
-            <marker id="gtj-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
-            </marker>
-          </defs>
-          {steps.map((st, i) => {
-            const x = 76 + i * 150;
-            const strong = i === 3 || i === 5;
-            return (
-              <g key={st.t}>
-                {i < steps.length - 1 ? <line x1={x + 22} y1={84} x2={x + 128} y2={84} stroke={ink} strokeOpacity="0.4" strokeWidth="1.2" markerEnd="url(#gtj-a)" /> : null}
-                <circle cx={x} cy={84} r={19} fill={strong ? accent : ink} fillOpacity={strong ? 0.9 : 0.07} stroke={strong ? accent : ink} strokeOpacity={strong ? 1 : 0.45} strokeWidth="1.2" />
-                <text x={x} y={88.5} fontSize="12" textAnchor="middle" fontWeight="600" fill={strong ? '#fff' : ink}>{i + 1}</text>
-                <text x={x} y={124} fontSize="11.5" textAnchor="middle" fontWeight="600" fill={ink}>{st.t}</text>
-                <text x={x} y={140} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">{st.s}</text>
-              </g>
-            );
-          })}
-          <text x={526} y={40} fontSize="10" textAnchor="middle" fill={accent} fontWeight="600">ordering finality</text>
-          <line x1={526} y1={46} x2={526} y2={62} stroke={accent} strokeWidth="1.2" strokeDasharray="3 3" />
-          <text x={826} y={40} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.85" fontWeight="600">state attestation finality</text>
-          <line x1={826} y1={46} x2={826} y2={62} stroke={gold} strokeWidth="1.6" strokeDasharray="3 3" />
-        </svg>
-      </div>
-      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">The initial Autobahn transaction flow before Sedna. An RPC node routes the complete signed transaction to a lane, consensus fixes its order, execution produces the receipt, and attestation follows.</div>
-    </div>
-  );
-};
-
 export const GigaRoadmapTrack = () => {
   const ink = 'currentColor';
   const done = 'var(--sei-diagram-ok, #1a7a00)';
