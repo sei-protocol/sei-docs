@@ -89,7 +89,8 @@ export const RunSnippet = (props) => {
 				setElapsed(Math.round(performance.now() - startedAt));
 			}
 			if (data && data.error) {
-				setErrorMsg(data.error.message || 'RPC returned an error');
+				const code = typeof data.error.code === 'number' ? `[${data.error.code}] ` : '';
+				setErrorMsg(code + (data.error.message || 'RPC returned an error'));
 				setPhase('error');
 				return;
 			}
