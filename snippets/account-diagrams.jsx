@@ -40,7 +40,7 @@ export const AddressDerivation = () => {
     },
     {
       title: 'Associate them',
-      text: <>Your first signed transaction reveals your public key to the chain. A call to the <code>addr</code> precompile at <code>0x0000000000000000000000000000000000001004</code> does the same. The chain then derives both addresses itself and links them into one account with one balance.</>
+      text: <>Your first signed transaction reveals your public key to the chain. Calling <code>associate()</code> or <code>associatePubKey()</code> on the <code>addr</code> precompile at <code>0x0000000000000000000000000000000000001004</code> does the same. The chain then derives both addresses itself and links them into one account with one balance.</>
     }
   ];
   const last = steps.length - 1;
@@ -280,7 +280,10 @@ export const AddressDerivation = () => {
               <line x1={136} y1={mid} x2={acctX - 4} y2={mid} stroke={accent} strokeWidth="1.3" strokeDasharray="5 4" markerEnd="url(#adr-b)" data-sei-flow={playing && merged ? 'on' : undefined} />
               <text x={450} y={mid - 9} fontSize="10" fontWeight="600" textAnchor="middle" fill={accent}>association: the chain learns your public key</text>
               <text x={450} y={mid + 18} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.7">
-                first signed transaction, or the addr precompile at <tspan fontFamily="var(--sei-font-mono)" fontSize="8.5">0x0000000000000000000000000000000000001004</tspan>
+                first signed transaction, or <tspan fontFamily="var(--sei-font-mono)" fontSize="8.5">associate()</tspan> or <tspan fontFamily="var(--sei-font-mono)" fontSize="8.5">associatePubKey()</tspan>
+              </text>
+              <text x={450} y={mid + 31} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.7">
+                on the <tspan fontFamily="var(--sei-font-mono)" fontSize="8.5">addr</tspan> precompile at <tspan fontFamily="var(--sei-font-mono)" fontSize="8.5">0x0000000000000000000000000000000000001004</tspan>
               </text>
             </g>
             <g style={dotOuter}>
