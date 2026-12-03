@@ -1,55 +1,234 @@
+// Mintlify evaluates each export in isolation and cannot render one export from
+// inside another, so every animated diagram in this file carries its own
+// playback controls and scroll-triggered autoplay instead of sharing them.
+// NonceLaneBundleLifecycle also carries the tex() math helper described in
+// giga-diagrams.jsx.
+
 export const SequentialNonceQueue = () => {
   const ink = 'currentColor';
+  const accent = 'var(--sei-maroon-50)';
   const ok = 'var(--sei-diagram-ok, #1a7a00)';
   const bad = 'var(--sei-diagram-error, #c20a00)';
   const warn = 'var(--sei-diagram-warning, #b45309)';
-  const nonces = [
-    { n: 5, s: 'landed', c: ok },
-    { n: 6, s: 'dropped, never landed', c: bad },
-    { n: 7, s: 'stranded', c: warn },
-    { n: 8, s: 'stranded', c: warn }
+  const hairline = 'rgba(128, 128, 128, 0.25)';
+
+  const steps = [
+    {
+      title: 'Send in nonce order',
+      text: 'One account signs nonces 5 through 8 and broadcasts them in order. Nonce 5 lands.'
+    },
+    {
+      title: 'One transaction never lands',
+      text: 'Nonce 6 is dropped. It might have been underpriced, rejected at admission, lost before broadcast, or stranded by a process crash.'
+    },
+    {
+      title: 'Everything behind it waits',
+      text: 'Nonces 7 and 8 are signed and valid, but nothing at or above 7 can execute until 6 is filled or replaced.'
+    },
+    {
+      title: 'Sei rejects instead of queueing',
+      text: 'On Sei under Giga, the producer mempool rejects 7 and 8 with a bad nonce error instead of queueing them. The stall is the same.'
+    },
+    {
+      title: 'The usual workaround: more hot wallets',
+      text: 'Splitting work across hot wallets buys width. Each wallet then needs its own balance, its own approvals, and a key that can move funds.'
+    }
   ];
+  const last = steps.length - 1;
+
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [reduced, setReduced] = useState(false);
+  const rootRef = useRef(null);
+  const playingRef = useRef(false);
+  const auto = useRef({ armed: true, resume: false });
+  playingRef.current = playing;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(query.matches);
+    update();
+    if (!query.addEventListener) return undefined;
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
+    return () => clearTimeout(timer);
+  }, [playing, step]);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry.intersectionRatio >= 0.3) {
+          const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
+          auto.current = { armed: false, resume: false };
+        } else if (!entry.isIntersecting && playingRef.current) {
+          setPlaying(false);
+          auto.current = { armed: false, resume: true };
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const go = (next) => {
+    auto.current = { armed: false, resume: false };
+    setPlaying(false);
+    setStep(Math.max(0, Math.min(last, next)));
+  };
+  const togglePlay = () => {
+    auto.current = { armed: false, resume: false };
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    setStep(step >= last ? 0 : step + 1);
+    setPlaying(true);
+  };
+
+  const ease = 'cubic-bezier(0.4, 0, 0.2, 1)';
+  const paint = reduced ? 'none' : 'fill 400ms ease, stroke 400ms ease, fill-opacity 400ms ease, stroke-opacity 400ms ease';
+  const shown = (visible, delay) => ({ opacity: visible ? 1 : 0, transition: reduced ? 'none' : `opacity 400ms ease ${visible ? delay || 0 : 0}ms` });
+  const slideIn = (visible, delay) => ({
+    opacity: visible ? 1 : 0,
+    transform: visible ? 'translate(0px, 0px)' : 'translate(0px, 8px)',
+    transition: reduced ? 'none' : `transform 500ms ${ease} ${visible ? delay : 0}ms, opacity 350ms ease ${visible ? delay : 0}ms`
+  });
+  const nonce = (i) => {
+    if (i === 0) return { c: ok, s: 'landed', dashed: false };
+    if (i === 1) return step >= 1 ? { c: bad, s: 'dropped, never landed', dashed: true } : { c: ink, s: 'in flight', dashed: false };
+    if (step >= 3) return { c: warn, s: 'rejected: bad nonce', dashed: false };
+    return step >= 2 ? { c: warn, s: 'stranded', dashed: false } : { c: ink, s: 'in flight', dashed: false };
+  };
+
+  const primaryButton = {
+    backgroundColor: 'var(--sei-maroon-100)',
+    color: '#ffffff',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 14px',
+    borderRadius: '6px',
+    minWidth: '76px',
+    cursor: 'pointer'
+  };
+  const secondaryButton = (disabled) => ({
+    backgroundColor: 'rgba(128, 128, 128, 0.14)',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 12px',
+    borderRadius: '6px',
+    opacity: disabled ? 0.4 : 1,
+    cursor: disabled ? 'default' : 'pointer'
+  });
+
   return (
-    <div className="not-prose w-full my-5">
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
-        <svg viewBox="0 0 880 310" role="img" aria-label="A missing EVM nonce strands every later nonce. The usual workaround is more hot wallets" style={{ width: '100%', minWidth: 620, height: 'auto', display: 'block' }}>
-          <defs>
-            <marker id="queue-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
-            </marker>
-          </defs>
+    <div ref={rootRef} className="not-prose w-full my-5">
+      <div className="rounded-xl border p-4 text-neutral-800 dark:text-neutral-200" style={{ borderColor: hairline, backgroundColor: 'rgba(128, 128, 128, 0.05)' }}>
+        <div className="overflow-x-auto">
+          <svg viewBox="0 0 880 310" role="img" aria-label="A missing EVM nonce strands every later nonce. The usual workaround is more hot wallets" style={{ width: '100%', minWidth: 620, height: 'auto', display: 'block' }}>
+            <defs>
+              <marker id="queue-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
+              </marker>
+            </defs>
 
-          <text x={40} y={28} fontSize="13" fontWeight="600" fill={ink}>One account, one queue</text>
-          {nonces.map((it, i) => {
-            const x = 40 + i * 190;
-            return (
-              <g key={'n' + it.n}>
-                <rect x={x} y={46} width={160} height={54} rx={7} fill={it.c} fillOpacity="0.12" stroke={it.c} strokeWidth="1.2" />
-                <text x={x + 80} y={68} fontSize="12" fontWeight="600" textAnchor="middle" fill={ink}>nonce {it.n}</text>
-                <text x={x + 80} y={86} fontSize="10" textAnchor="middle" fill={it.c}>{it.s}</text>
-                {i < nonces.length - 1 ? <line x1={x + 162} y1={73} x2={x + 186} y2={73} stroke={ink} strokeOpacity="0.45" strokeWidth="1.2" markerEnd="url(#queue-arrow)" /> : null}
-              </g>
-            );
-          })}
-          <text x={40} y={124} fontSize="10.5" fill={ink} fillOpacity="0.7">nonces 7 and 8 are signed and valid, but nothing at or above 7 can execute until 6 is filled or replaced</text>
-          <text x={40} y={142} fontSize="10.5" fill={ink} fillOpacity="0.7">on Sei under Giga the producer mempool rejects 7 and 8 with a bad nonce error rather than queueing them: the same stall</text>
+            <text x={40} y={28} fontSize="13" fontWeight="600" fill={ink}>One account, one queue</text>
+            {[5, 6, 7, 8].map((n, i) => {
+              const x = 40 + i * 190;
+              const it = nonce(i);
+              return (
+                <g key={'n' + n}>
+                  <g style={{ transform: i === 1 && step >= 1 ? 'translate(0px, 6px)' : 'translate(0px, 0px)', transition: reduced ? 'none' : `transform 500ms ${ease}` }}>
+                    <rect x={x} y={46} width={160} height={54} rx={7} fill={it.c} fillOpacity={it.c === ink ? 0.05 : 0.12} stroke={it.c} strokeOpacity={it.c === ink ? 0.4 : 1} strokeWidth="1.2" strokeDasharray={it.dashed ? '4 3' : undefined} style={{ transition: paint }} />
+                    <text x={x + 80} y={68} fontSize="12" fontWeight="600" textAnchor="middle" fill={ink}>nonce {n}</text>
+                    <text x={x + 80} y={86} fontSize="10" textAnchor="middle" fill={it.c} fillOpacity={it.c === ink ? 0.6 : 1} style={{ transition: paint }}>{it.s}</text>
+                  </g>
+                  {i < 3 ? <line x1={x + 162} y1={73} x2={x + 186} y2={73} stroke={ink} strokeOpacity="0.45" strokeWidth="1.2" markerEnd="url(#queue-arrow)" data-sei-flow={playing && step === 0 ? 'on' : undefined} /> : null}
+                </g>
+              );
+            })}
+            <g transform="translate(404 73)" style={shown(step >= 2)}>
+              <circle r={7.5} fill={bad} fillOpacity="0.12" stroke={bad} strokeWidth="1.2" />
+              <path d="M -3 -3 L 3 3 M 3 -3 L -3 3" stroke={bad} strokeWidth="1.6" strokeLinecap="round" />
+            </g>
+            <text x={40} y={124} fontSize="10.5" fill={ink} fillOpacity="0.7" style={shown(step >= 2)}>nonces 7 and 8 are signed and valid, but nothing at or above 7 can execute until 6 is filled or replaced</text>
+            <text x={40} y={142} fontSize="10.5" fill={ink} fillOpacity="0.7" style={shown(step >= 3)}>on Sei under Giga the producer mempool rejects 7 and 8 with a bad nonce error rather than queueing them: the same stall</text>
 
-          <line x1={40} y1={162} x2={840} y2={162} stroke={ink} strokeOpacity="0.15" strokeWidth="1" />
+            <line x1={40} y1={162} x2={840} y2={162} stroke={ink} strokeOpacity="0.15" strokeWidth="1" />
 
-          <text x={40} y={190} fontSize="13" fontWeight="600" fill={ink}>The usual workaround: more hot wallets</text>
-          {['A', 'B', 'C', 'N'].map((w, i) => {
-            const x = 40 + i * 190;
-            return (
-              <g key={'w' + w}>
-                <rect x={x} y={206} width={160} height={68} rx={7} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.35" strokeWidth="1" />
-                <text x={x + 80} y={226} fontSize="11.5" fontWeight="600" textAnchor="middle" fill={ink}>hot wallet {w}</text>
-                <text x={x + 80} y={243} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">own balance, own approvals</text>
-                <text x={x + 80} y={258} fontSize="9.5" textAnchor="middle" fill={bad} fillOpacity="0.9">own key that can move funds</text>
-              </g>
-            );
-          })}
-          <text x={440} y={298} fontSize="10.5" textAnchor="middle" fill={ink} fillOpacity="0.6">throughput scales with wallets, and so do fragmented balances, duplicated approvals, and keys that hold funds</text>
-        </svg>
+            <text x={40} y={190} fontSize="13" fontWeight="600" fill={ink} style={shown(step >= 4)}>The usual workaround: more hot wallets</text>
+            {['A', 'B', 'C', 'N'].map((w, i) => {
+              const x = 40 + i * 190;
+              return (
+                <g key={'w' + w}>
+                  <rect x={x} y={206} width={160} height={68} rx={7} fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3" style={shown(step < 4)} />
+                  <g style={slideIn(step >= 4, i * 150)}>
+                    <rect x={x} y={206} width={160} height={68} rx={7} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.35" strokeWidth="1" />
+                    <text x={x + 80} y={226} fontSize="11.5" fontWeight="600" textAnchor="middle" fill={ink}>hot wallet {w}</text>
+                    <text x={x + 80} y={243} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">own balance, own approvals</text>
+                    <text x={x + 80} y={258} fontSize="9.5" textAnchor="middle" fill={bad} fillOpacity="0.9">own key that can move funds</text>
+                  </g>
+                </g>
+              );
+            })}
+            <text x={440} y={298} fontSize="10.5" textAnchor="middle" fill={ink} fillOpacity="0.6" style={shown(step >= 4, 600)}>throughput scales with wallets, and so do fragmented balances, duplicated approvals, and keys that hold funds</text>
+          </svg>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0" aria-live={playing ? 'off' : 'polite'}>
+            <div className="text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+              Step {step + 1} of {steps.length}
+            </div>
+            <div className="mt-0.5 text-sm font-semibold text-neutral-900 dark:text-white">{steps[step].title}</div>
+            <p className="m-0 mt-1 text-sm text-neutral-700 dark:text-neutral-300">{steps[step].text}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => go(step - 1)} disabled={step === 0} aria-label="Previous step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === 0)}>
+              Back
+            </button>
+            <button type="button" onClick={togglePlay} aria-label={playing ? 'Pause' : step >= last ? 'Replay from the start' : 'Play'} style={primaryButton}>
+              {playing ? 'Pause' : step >= last ? 'Replay' : 'Play'}
+            </button>
+            <button type="button" onClick={() => go(step + 1)} disabled={step === last} aria-label="Next step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === last)}>
+              Next
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-1.5" role="group" aria-label="Steps">
+          {steps.map((item, i) => (
+            <button
+              key={item.title}
+              type="button"
+              onClick={() => go(i)}
+              aria-label={`Step ${i + 1}: ${item.title}`}
+              aria-current={i === step ? 'step' : undefined}
+              style={{
+                width: i === step ? 22 : 8,
+                height: 8,
+                borderRadius: 9999,
+                backgroundColor: i <= step ? accent : 'rgba(128, 128, 128, 0.35)',
+                transition: reduced ? 'none' : 'width 300ms ease, background-color 300ms ease',
+                cursor: 'pointer'
+              }}
+            />
+          ))}
+        </div>
       </div>
       <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">A transaction that lands and reverts consumes its nonce and blocks nothing. A transaction that never lands leaves a gap, and every later nonce waits behind it. On Sei, a pending-nonce read comes from the mempool rather than aliasing latest. It is too unreliable to rebuild an in-flight queue from. Splitting funds across hot wallets buys width at the cost of custody surface.</div>
     </div>
@@ -59,6 +238,7 @@ export const SequentialNonceQueue = () => {
 export const NonceLanes = () => {
   const ink = 'currentColor';
   const accent = 'var(--sei-maroon-50)';
+  const math = 'var(--sei-font-math)';
   const ok = 'var(--sei-diagram-ok, #1a7a00)';
   const bad = 'var(--sei-diagram-error, #c20a00)';
   const chip = (x, y, label, state, key) => {
@@ -86,7 +266,12 @@ export const NonceLanes = () => {
           <text x={840} y={44} fontSize="9.5" textAnchor="end" fill={ink} fillOpacity="0.55">bit 0</text>
           <rect x={40} y={50} width={600} height={44} rx={6} fill={accent} fillOpacity="0.14" stroke={accent} strokeWidth="1.2" />
           <text x={340} y={68} fontSize="12" fontWeight="600" textAnchor="middle" fill={ink}>uint192 key: the lane</text>
-          <text x={340} y={84} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">any value from 1 to 2^192 - 1, chosen by the caller</text>
+          <text x={340} y={84} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">
+            any value from <tspan fontFamily={math} fontSize={11.4}>1</tspan> to <tspan fontFamily={math} fontSize={11.4}>2</tspan>
+            <tspan fontFamily={math} fontSize={8} dy={-4}>192</tspan>
+            <tspan fontFamily={math} fontSize={11.4} dy={4}>{'\u2005\u2212\u20051'}</tspan>
+            <tspan>, chosen by the caller</tspan>
+          </text>
           <rect x={640} y={50} width={200} height={44} rx={6} fill={ink} fillOpacity="0.06" stroke={ink} strokeOpacity="0.4" strokeWidth="1.2" />
           <text x={740} y={68} fontSize="12" fontWeight="600" textAnchor="middle" fill={ink}>uint64 sequence</text>
           <text x={740} y={84} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">kept by the EntryPoint per lane</text>
@@ -259,61 +444,267 @@ export const NonceLaneBundleLifecycle = () => {
   const ok = 'var(--sei-diagram-ok, #1a7a00)';
   const warn = 'var(--sei-diagram-warning, #b45309)';
   const bad = 'var(--sei-diagram-error, #c20a00)';
-  const steps = [
+  const hairline = 'rgba(128, 128, 128, 0.25)';
+  const math = 'var(--sei-font-math)';
+  const tex = (expr, size, rest) => {
+    const drop = size * 0.24;
+    let low = false;
+    const parts = expr.match(/_\{[^}]*\}|_[A-Za-z0-9]|[A-Za-z]+|[0-9.]+|[-+=]|[^\sA-Za-z0-9_.+=-]/g).map((tok, i) => {
+      const sub = tok[0] === '_';
+      const body = sub ? tok.replace(/^_\{?|\}$/g, '') : /^[-+=]$/.test(tok) ? '\u2005' + tok.replace('-', '\u2212') + '\u2005' : tok;
+      const shift = sub ? drop : low ? -drop : undefined;
+      low = sub;
+      return <tspan key={i} fontFamily={math} fontWeight="400" fontSize={size * (sub ? 0.84 : 1.2)} fontStyle={/^[A-Za-z]$/.test(body) ? 'italic' : undefined} dy={shift}>{body}</tspan>;
+    });
+    return <>{parts}{rest ? <tspan dy={low ? -drop : undefined}>{rest}</tspan> : null}</>;
+  };
+
+  const stages = [
     { t: 'take bundle', s: 'from the queue' },
     { t: 'simulate', s: 'eth_estimateGas' },
-    { t: 'sign at nonce n', s: 'EIP-1559 outer tx' },
+    { t: <>sign at nonce {tex('n', 11)}</>, s: 'EIP-1559 outer tx' },
     { t: 'journal', s: 'bytes hit disk first' },
     { t: 'broadcast', s: 'sendRawTransaction' },
     { t: 'wait for receipt', s: 'poll until the timeout' },
-    { t: 'settle lanes', s: 'then nonce n + 1' }
+    { t: 'settle lanes', s: <>then nonce {tex('n+1', 8.5)}</> }
   ];
+  const steps = [
+    {
+      title: 'Take a bundle',
+      text: <>The relayer's worker takes up to <code>MAX_OPS_PER_BUNDLE</code> signed operations from the queue, never two from the same lane.</>
+    },
+    {
+      title: 'Simulate before spending gas',
+      text: <>The worker runs the bundle through <code>eth_estimateGas</code> first. If simulation fails, nothing is broadcast, no lane sequence is consumed, and the relayer nonce is not spent.</>
+    },
+    {
+      title: 'Sign at the relayer nonce',
+      text: <>The worker signs one EIP-1559 outer transaction that calls <code>EntryPoint.handleOps</code>, at the relayer's current nonce <var className="sei-math">n</var>.</>
+    },
+    {
+      title: 'Journal before broadcast',
+      text: 'The signed bytes are written to the journal and fsynced before they reach the network, so a crash between signing and sending cannot lose or duplicate work.'
+    },
+    {
+      title: 'Broadcast and wait',
+      text: <>The worker broadcasts the raw transaction and polls for a receipt until <code>BUNDLE_RECEIPT_TIMEOUT_MS</code> runs out.</>
+    },
+    {
+      title: 'Replace at the same nonce',
+      text: <>With no receipt before the timeout, the worker checks earlier attempts, bumps fees by <code>REPLACEMENT_FEE_BUMP_PERCENT</code>, and signs a replacement at the same nonce <var className="sei-math">n</var>. It tries up to <code>BUNDLE_MAX_ATTEMPTS</code> times.</>
+    },
+    {
+      title: 'Settle, then move on',
+      text: <>Once a receipt lands, the worker settles each lane. Only then does it use nonce <span className="sei-math"><var>n</var> + 1</span>, so it never leaves a gap behind a transaction that might still land.</>
+    }
+  ];
+  const last = steps.length - 1;
+
+  const stageX = (i) => 30 + i * 124;
+  const stageW = 112;
+  const cardW = 104;
+
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [reduced, setReduced] = useState(false);
+  const rootRef = useRef(null);
+  const playingRef = useRef(false);
+  const auto = useRef({ armed: true, resume: false });
+  playingRef.current = playing;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(query.matches);
+    update();
+    if (!query.addEventListener) return undefined;
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
+    return () => clearTimeout(timer);
+  }, [playing, step]);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry.intersectionRatio >= 0.3) {
+          const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
+          auto.current = { armed: false, resume: false };
+        } else if (!entry.isIntersecting && playingRef.current) {
+          setPlaying(false);
+          auto.current = { armed: false, resume: true };
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const go = (next) => {
+    auto.current = { armed: false, resume: false };
+    setPlaying(false);
+    setStep(Math.max(0, Math.min(last, next)));
+  };
+  const togglePlay = () => {
+    auto.current = { armed: false, resume: false };
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    setStep(step >= last ? 0 : step + 1);
+    setPlaying(true);
+  };
+
+  const paint = reduced ? 'none' : 'fill 400ms ease, stroke 400ms ease, fill-opacity 400ms ease, stroke-opacity 400ms ease';
+  const branch = (from, active) => ({ opacity: step < from ? 0 : active ? 1 : 0.45, transition: reduced ? 'none' : 'opacity 400ms ease' });
+  const replacing = step === 5;
+  const at = [0, 1, 2, 3, 5, 2, 6][step];
+  const lit = (i) => (step === 4 ? i === 4 || i === 5 : i === at);
+  const tone = replacing ? warn : step === last ? ok : accent;
+  const card = [
+    <>bundle</>,
+    <>bundle</>,
+    <>tx at {tex('n', 9.5)}</>,
+    <>tx at {tex('n', 9.5)}</>,
+    <>tx at {tex('n', 9.5)}</>,
+    <>replacement at {tex('n', 9.5)}</>,
+    <>settled ✓</>
+  ][step];
+
+  const primaryButton = {
+    backgroundColor: 'var(--sei-maroon-100)',
+    color: '#ffffff',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 14px',
+    borderRadius: '6px',
+    minWidth: '76px',
+    cursor: 'pointer'
+  };
+  const secondaryButton = (disabled) => ({
+    backgroundColor: 'rgba(128, 128, 128, 0.14)',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 12px',
+    borderRadius: '6px',
+    opacity: disabled ? 0.4 : 1,
+    cursor: disabled ? 'default' : 'pointer'
+  });
+
   return (
-    <div className="not-prose w-full my-5">
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
-        <svg viewBox="0 0 920 300" role="img" aria-label="Lifecycle of one bundle inside a relayer worker, including the same-nonce replacement loop and the simulation guard" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
-          <defs>
-            <marker id="bundle-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
-            </marker>
-            <marker id="bundle-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={warn} />
-            </marker>
-            <marker id="bundle-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={bad} />
-            </marker>
-          </defs>
+    <div ref={rootRef} className="not-prose w-full my-5">
+      <div className="rounded-xl border p-4 text-neutral-800 dark:text-neutral-200" style={{ borderColor: hairline, backgroundColor: 'rgba(128, 128, 128, 0.05)' }}>
+        <div className="overflow-x-auto">
+          <svg viewBox="0 0 920 300" role="img" aria-label="Lifecycle of one bundle inside a relayer worker, including the same-nonce replacement loop and the simulation guard" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
+            <defs>
+              <marker id="bundle-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
+              </marker>
+              <marker id="bundle-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={warn} />
+              </marker>
+              <marker id="bundle-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={bad} />
+              </marker>
+            </defs>
 
-          <text x={30} y={28} fontSize="13" fontWeight="600" fill={ink}>One relayer worker, one bundle at a time</text>
-          {steps.map((st, i) => {
-            const x = 30 + i * 124;
-            const last = i === steps.length - 1;
-            return (
-              <g key={st.t}>
-                <rect x={x} y={52} width={112} height={54} rx={7} fill={last ? ok : ink} fillOpacity={last ? 0.14 : 0.05} stroke={last ? ok : ink} strokeOpacity={last ? 0.9 : 0.35} strokeWidth="1.1" />
-                <text x={x + 56} y={74} fontSize="11" fontWeight="600" textAnchor="middle" fill={ink}>{st.t}</text>
-                <text x={x + 56} y={92} fontSize="8.5" textAnchor="middle" fill={ink} fillOpacity="0.6">{st.s}</text>
-                {i < steps.length - 1 ? <line x1={x + 114} y1={79} x2={x + 122} y2={79} stroke={ink} strokeOpacity="0.5" strokeWidth="1.2" markerEnd="url(#bundle-arrow)" /> : null}
-              </g>
-            );
-          })}
+            {stages.map((st, i) => {
+              const x = stageX(i);
+              const on = lit(i);
+              const color = on ? tone : ink;
+              return (
+                <g key={'stage' + i}>
+                  <rect x={x} y={52} width={stageW} height={54} rx={7} fill={color} fillOpacity={on ? 0.14 : 0.05} stroke={color} strokeOpacity={on ? 1 : 0.35} strokeWidth={on ? 1.4 : 1.1} style={{ transition: paint }} />
+                  <text x={x + 56} y={74} fontSize="11" fontWeight="600" textAnchor="middle" fill={ink}>{st.t}</text>
+                  <text x={x + 56} y={92} fontSize="8.5" textAnchor="middle" fill={ink} fillOpacity="0.6">{st.s}</text>
+                  {i < stages.length - 1 ? <line x1={x + 114} y1={79} x2={x + 122} y2={79} stroke={ink} strokeOpacity="0.5" strokeWidth="1.2" markerEnd="url(#bundle-arrow)" data-sei-flow={playing && i === at - 1 && !replacing ? 'on' : undefined} /> : null}
+                </g>
+              );
+            })}
 
-          <line x1={210} y1={108} x2={210} y2={160} stroke={bad} strokeWidth="1.2" strokeDasharray="4 3" markerEnd="url(#bundle-bad)" />
-          <rect x={60} y={164} width={300} height={62} rx={7} fill={bad} fillOpacity="0.08" stroke={bad} strokeOpacity="0.8" strokeWidth="1.1" />
-          <text x={210} y={184} fontSize="10.5" fontWeight="600" textAnchor="middle" fill={bad}>simulation fails (AA24, AA25, prefund, AA95)</text>
-          <text x={210} y={201} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">nothing is broadcast, no lane sequence is consumed,</text>
-          <text x={210} y={216} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">and the relayer nonce is not spent</text>
+            <g style={{ transform: `translate(${stageX(at) + stageW / 2 - cardW / 2}px, 12px)`, transition: reduced ? 'none' : 'transform 600ms cubic-bezier(0.4, 0, 0.2, 1)' }}>
+              <rect x={0} y={0} width={cardW} height={24} rx={12} fill={tone} fillOpacity="0.16" stroke={tone} strokeWidth="1.3" style={{ transition: paint }} />
+              <text x={cardW / 2} y={16} fontSize="9.5" textAnchor="middle" fill={ink}>{card}</text>
+              <line x1={cardW / 2} y1={25} x2={cardW / 2} y2={38} stroke={tone} strokeWidth="1.2" strokeDasharray="2 3" style={{ transition: paint }} />
+            </g>
 
-          <line x1={706} y1={108} x2={706} y2={160} stroke={warn} strokeWidth="1.2" strokeDasharray="4 3" markerEnd="url(#bundle-warn)" />
-          <rect x={430} y={164} width={440} height={62} rx={7} fill={warn} fillOpacity="0.1" stroke={warn} strokeOpacity="0.9" strokeWidth="1.1" />
-          <text x={650} y={184} fontSize="10.5" fontWeight="600" textAnchor="middle" fill={warn}>no receipt before the timeout</text>
-          <text x={650} y={201} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">check every earlier attempt for a receipt, bump fees by REPLACEMENT_FEE_BUMP_PERCENT,</text>
-          <text x={650} y={216} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">sign a replacement at the same nonce n, journal it, rebroadcast (up to BUNDLE_MAX_ATTEMPTS)</text>
-          <line x1={582} y1={162} x2={582} y2={110} stroke={warn} strokeWidth="1.2" strokeDasharray="4 3" markerEnd="url(#bundle-warn)" />
+            <g style={branch(1, step === 1)}>
+              <line x1={210} y1={108} x2={210} y2={160} stroke={bad} strokeWidth="1.2" strokeDasharray="4 3" markerEnd="url(#bundle-bad)" />
+              <rect x={60} y={164} width={300} height={62} rx={7} fill={bad} fillOpacity="0.08" stroke={bad} strokeOpacity="0.8" strokeWidth="1.1" />
+              <text x={210} y={184} fontSize="10.5" fontWeight="600" textAnchor="middle" fill={bad}>simulation fails (AA24, AA25, prefund, AA95)</text>
+              <text x={210} y={201} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">nothing is broadcast, no lane sequence is consumed,</text>
+              <text x={210} y={216} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">and the relayer nonce is not spent</text>
+            </g>
 
-          <text x={450} y={262} fontSize="10.5" textAnchor="middle" fill={accent} fontWeight="600">the worker never sends nonce n + 1 while a transaction at n might still land</text>
-          <text x={450} y={282} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">on restart, the last exact raw transaction is rebroadcast first, then reconciled against lane sequences and the relayer's confirmed nonce</text>
-        </svg>
+            <g style={branch(5, replacing)}>
+              <line x1={706} y1={108} x2={706} y2={160} stroke={warn} strokeWidth="1.2" strokeDasharray="4 3" markerEnd="url(#bundle-warn)" />
+              <rect x={430} y={164} width={440} height={62} rx={7} fill={warn} fillOpacity="0.1" stroke={warn} strokeOpacity="0.9" strokeWidth="1.1" />
+              <text x={650} y={184} fontSize="10.5" fontWeight="600" textAnchor="middle" fill={warn}>no receipt before the timeout</text>
+              <text x={650} y={201} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">check every earlier attempt for a receipt, bump fees by REPLACEMENT_FEE_BUMP_PERCENT,</text>
+              <text x={650} y={216} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">sign a replacement at the same nonce {tex('n', 9.5)}, journal it, rebroadcast (up to BUNDLE_MAX_ATTEMPTS)</text>
+              <path d="M 470 162 C 470 136, 334 140, 334 110" fill="none" stroke={warn} strokeWidth="1.2" strokeDasharray="4 3" markerEnd="url(#bundle-warn)" data-sei-flow={playing && replacing ? 'on' : undefined} />
+            </g>
+
+            <text x={450} y={262} fontSize="10.5" textAnchor="middle" fill={accent} fontWeight="600" style={{ opacity: step >= last ? 1 : 0.35, transition: reduced ? 'none' : 'opacity 400ms ease' }}>
+              the worker never sends nonce {tex('n+1', 10.5)} while a transaction at {tex('n', 10.5)} might still land
+            </text>
+            <text x={450} y={282} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">on restart, the last exact raw transaction is rebroadcast first, then reconciled against lane sequences and the relayer's confirmed nonce</text>
+          </svg>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0" aria-live={playing ? 'off' : 'polite'}>
+            <div className="text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+              Step {step + 1} of {steps.length}
+            </div>
+            <div className="mt-0.5 text-sm font-semibold text-neutral-900 dark:text-white">{steps[step].title}</div>
+            <p className="m-0 mt-1 text-sm text-neutral-700 dark:text-neutral-300">{steps[step].text}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => go(step - 1)} disabled={step === 0} aria-label="Previous step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === 0)}>
+              Back
+            </button>
+            <button type="button" onClick={togglePlay} aria-label={playing ? 'Pause' : step >= last ? 'Replay from the start' : 'Play'} style={primaryButton}>
+              {playing ? 'Pause' : step >= last ? 'Replay' : 'Play'}
+            </button>
+            <button type="button" onClick={() => go(step + 1)} disabled={step === last} aria-label="Next step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === last)}>
+              Next
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-1.5" role="group" aria-label="Steps">
+          {steps.map((item, i) => (
+            <button
+              key={item.title}
+              type="button"
+              onClick={() => go(i)}
+              aria-label={`Step ${i + 1}: ${item.title}`}
+              aria-current={i === step ? 'step' : undefined}
+              style={{
+                width: i === step ? 22 : 8,
+                height: 8,
+                borderRadius: 9999,
+                backgroundColor: i <= step ? accent : 'rgba(128, 128, 128, 0.35)',
+                transition: reduced ? 'none' : 'width 300ms ease, background-color 300ms ease',
+                cursor: 'pointer'
+              }}
+            />
+          ))}
+        </div>
       </div>
       <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">Write-ahead ordering is deliberate. The signed outer transaction is journaled before it reaches the network, so a crash between signing and broadcast cannot lose or duplicate work. Replacement always reuses the relayer nonce, which is why a stuck bundle cannot create a nonce gap.</div>
     </div>

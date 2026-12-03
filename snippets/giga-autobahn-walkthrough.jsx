@@ -35,7 +35,7 @@ export const GigaAutobahnWalkthrough = () => {
     },
     {
       title: 'Prove availability',
-      text: 'Validators vote that they hold the car. At the availability threshold, f + 1 replicas in the whitepaper model and stake-weighted in the implementation, the car has a Proof of Availability (PoA) and becomes the tip of its lane.'
+      text: <>Validators vote that they hold the car. At the availability threshold, <span className="sei-math"><var>f</var> + 1</span> replicas in the whitepaper model and stake-weighted in the implementation, the car has a Proof of Availability (PoA) and becomes the tip of its lane.</>
     },
     {
       title: 'Commit a cut',
@@ -68,6 +68,19 @@ export const GigaAutobahnWalkthrough = () => {
   const userSlot = mergeOrder.indexOf(userLane);
   const newCarX = (lane) => carX0 + oldCars[lane] * carStep;
   const rowX = (slot) => 690 + slot * 46;
+  const math = 'var(--sei-font-math)';
+  const tex = (expr, size, rest) => {
+    const drop = size * 0.24;
+    let low = false;
+    const parts = expr.match(/_\{[^}]*\}|_[A-Za-z0-9]|[A-Za-z]+|[0-9.]+|[-+=]|[^\sA-Za-z0-9_.+=-]/g).map((tok, i) => {
+      const sub = tok[0] === '_';
+      const body = sub ? tok.replace(/^_\{?|\}$/g, '') : /^[-+=]$/.test(tok) ? '\u2005' + tok.replace('-', '\u2212') + '\u2005' : tok;
+      const shift = sub ? drop : low ? -drop : undefined;
+      low = sub;
+      return <tspan key={i} fontFamily={math} fontWeight="400" fontSize={size * (sub ? 0.84 : 1.2)} fontStyle={/^[A-Za-z]$/.test(body) ? 'italic' : undefined} dy={shift}>{body}</tspan>;
+    });
+    return <>{parts}{rest ? <tspan dy={low ? -drop : undefined}>{rest}</tspan> : null}</>;
+  };
 
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -209,7 +222,7 @@ export const GigaAutobahnWalkthrough = () => {
               {[0, 2, 3].map((lane) => (
                 <path key={'vote' + lane} d={`M 228 ${lanesY[lane]} Q ${newCarX(userLane) - 40} ${(lanesY[lane] + lanesY[userLane]) / 2} ${newCarX(userLane) + carW / 2} ${lanesY[userLane] + (lanesY[lane] < lanesY[userLane] ? -carH / 2 : carH / 2)}`} fill="none" stroke={accent} strokeOpacity="0.6" strokeWidth="1.1" strokeDasharray="2 3" />
               ))}
-              <text x={newCarX(userLane) + carW + 10} y={lanesY[userLane] + 26} fontSize="9.5" fill={accent}>votes from f + 1 replicas</text>
+              <text x={newCarX(userLane) + carW + 10} y={lanesY[userLane] + 26} fontSize="9.5" fill={accent}>votes from {tex('f + 1', 9.5)} replicas</text>
             </g>
 
             <g style={shown(step >= 4)}>

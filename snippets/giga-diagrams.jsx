@@ -1,12 +1,32 @@
 // Mintlify evaluates each export in isolation and cannot render one export from
 // inside another, so every animated diagram in this file carries its own
 // playback controls and scroll-triggered autoplay instead of sharing them.
+//
+// For the same reason, each diagram that shows math carries its own
+// tex(expr, size, rest) helper. It sets SVG math the way LaTeX does, in the
+// Sei Math (Computer Modern) font: single letters italic; digits, words, and
+// operators upright; `_n` or `_{max}` lowered as a subscript. `rest`
+// continues in the label font, back on the baseline. Step text uses the
+// sei-math class from style.css instead.
 
 export const GigaProposerComparison = () => {
   const ink = 'currentColor';
   const accent = 'var(--sei-maroon-50)';
   const box = { fill: ink, fillOpacity: 0.05, stroke: ink, strokeOpacity: 0.35, strokeWidth: 1 };
   const lanes = [0, 1, 2, 3];
+  const math = 'var(--sei-font-math)';
+  const tex = (expr, size, rest) => {
+    const drop = size * 0.24;
+    let low = false;
+    const parts = expr.match(/_\{[^}]*\}|_[A-Za-z0-9]|[A-Za-z]+|[0-9.]+|[-+=]|[^\sA-Za-z0-9_.+=-]/g).map((tok, i) => {
+      const sub = tok[0] === '_';
+      const body = sub ? tok.replace(/^_\{?|\}$/g, '') : /^[-+=]$/.test(tok) ? '\u2005' + tok.replace('-', '\u2212') + '\u2005' : tok;
+      const shift = sub ? drop : low ? -drop : undefined;
+      low = sub;
+      return <tspan key={i} fontFamily={math} fontWeight="400" fontSize={size * (sub ? 0.84 : 1.2)} fontStyle={/^[A-Za-z]$/.test(body) ? 'italic' : undefined} dy={shift}>{body}</tspan>;
+    });
+    return <>{parts}{rest ? <tspan dy={low ? -drop : undefined}>{rest}</tspan> : null}</>;
+  };
   return (
     <div className="not-prose w-full my-5">
       <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
@@ -34,13 +54,13 @@ export const GigaProposerComparison = () => {
           <text x={148} y={100} fontSize="9.5" fill={ink} fillOpacity="0.55">votes</text>
           <line x1={108} y1={132} x2={170} y2={132} stroke={accent} strokeWidth="1.6" markerEnd="url(#gpc-b)" />
           <rect x={174} y={110} width={120} height={44} rx={7} {...box} stroke={accent} strokeOpacity="0.9" />
-          <text x={234} y={129} fontSize="11" textAnchor="middle" fill={ink}>block h</text>
+          <text x={234} y={129} fontSize="11" textAnchor="middle" fill={ink}>block {tex('h', 11)}</text>
           <text x={234} y={144} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">one block per round</text>
           <line x1={234} y1={154} x2={234} y2={212} stroke={ink} strokeOpacity="0.4" strokeWidth="1" markerEnd="url(#gpc-a)" />
           {[0, 1, 2].map((i) => (
             <g key={'c' + i}>
               <rect x={160 + i * 54} y={216} width={46} height={28} rx={5} {...box} />
-              <text x={183 + i * 54} y={234} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">{['h-2', 'h-1', 'h'][i]}</text>
+              <text x={183 + i * 54} y={234} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">{tex(['h-2', 'h-1', 'h'][i], 9.5)}</text>
             </g>
           ))}
           <text x={200} y={278} fontSize="10.5" fill={ink} fillOpacity="0.6" textAnchor="middle">throughput capped by one leader's bandwidth</text>
@@ -86,33 +106,46 @@ export const GigaAsyncPipeline = () => {
     { y: 116, label: 'Execution' },
     { y: 170, label: 'Attestation' }
   ];
+  const math = 'var(--sei-font-math)';
+  const tex = (expr, size, rest) => {
+    const drop = size * 0.24;
+    let low = false;
+    const parts = expr.match(/_\{[^}]*\}|_[A-Za-z0-9]|[A-Za-z]+|[0-9.]+|[-+=]|[^\sA-Za-z0-9_.+=-]/g).map((tok, i) => {
+      const sub = tok[0] === '_';
+      const body = sub ? tok.replace(/^_\{?|\}$/g, '') : /^[-+=]$/.test(tok) ? '\u2005' + tok.replace('-', '\u2212') + '\u2005' : tok;
+      const shift = sub ? drop : low ? -drop : undefined;
+      low = sub;
+      return <tspan key={i} fontFamily={math} fontWeight="400" fontSize={size * (sub ? 0.84 : 1.2)} fontStyle={/^[A-Za-z]$/.test(body) ? 'italic' : undefined} dy={shift}>{body}</tspan>;
+    });
+    return <>{parts}{rest ? <tspan dy={low ? -drop : undefined}>{rest}</tspan> : null}</>;
+  };
   const boxes = [
-    { key: 'o0', y: 62, x: 126, w: 118, label: 'order n', kind: 'order', at: 0 },
-    { key: 'o1', y: 62, x: 294, w: 118, label: 'order n+1', kind: 'order', at: 1 },
-    { key: 'o2', y: 62, x: 462, w: 118, label: 'order n+2', kind: 'order', at: 2 },
-    { key: 'o3', y: 62, x: 630, w: 118, label: 'order n+3', kind: 'order', at: 3 },
-    { key: 'e0', y: 116, x: 294, w: 128, label: 'execute n', kind: 'execute', at: 1 },
-    { key: 'e1', y: 116, x: 462, w: 128, label: 'execute n+1', kind: 'execute', at: 2 },
-    { key: 'e2', y: 116, x: 630, w: 128, label: 'execute n+2', kind: 'execute', at: 3 },
-    { key: 'a0', y: 170, x: 630, w: 186, label: 'attest n: 2/3 voting power signs D_n', kind: 'attest', at: 3 }
+    { key: 'o0', y: 62, x: 126, w: 118, label: <>order {tex('n', 10.5)}</>, kind: 'order', at: 0 },
+    { key: 'o1', y: 62, x: 294, w: 118, label: <>order {tex('n+1', 10.5)}</>, kind: 'order', at: 1 },
+    { key: 'o2', y: 62, x: 462, w: 118, label: <>order {tex('n+2', 10.5)}</>, kind: 'order', at: 2 },
+    { key: 'o3', y: 62, x: 630, w: 118, label: <>order {tex('n+3', 10.5)}</>, kind: 'order', at: 3 },
+    { key: 'e0', y: 116, x: 294, w: 128, label: <>execute {tex('n', 10.5)}</>, kind: 'execute', at: 1 },
+    { key: 'e1', y: 116, x: 462, w: 128, label: <>execute {tex('n+1', 10.5)}</>, kind: 'execute', at: 2 },
+    { key: 'e2', y: 116, x: 630, w: 128, label: <>execute {tex('n+2', 10.5)}</>, kind: 'execute', at: 3 },
+    { key: 'a0', y: 170, x: 630, w: 186, label: <>attest {tex('n', 10.5)}: 2/3 voting power signs {tex('D_n', 10.5)}</>, kind: 'attest', at: 3 }
   ];
 
   const steps = [
     {
-      title: 'Order block n',
-      text: 'Consensus fixes the order of block n. This is ordering finality for n, the fast signal. Block n has not executed yet, so there is no receipt.'
+      title: 'Order a block',
+      text: <>Consensus fixes the order of block <var className="sei-math">n</var>. This is ordering finality for <var className="sei-math">n</var>, the fast signal. Block <var className="sei-math">n</var> has not executed yet, so there is no receipt.</>
     },
     {
-      title: 'Execute n while ordering n+1',
-      text: 'Execution of block n starts once its order is final. Consensus does not wait for it and orders block n+1 at the same time.'
+      title: 'Execute it while ordering the next',
+      text: <>Execution of block <var className="sei-math">n</var> starts once its order is final. Consensus does not wait for it and orders block <span className="sei-math"><var>n</var> + 1</span> at the same time.</>
     },
     {
       title: 'Keep both stages busy',
       text: 'Each stage works on a different block. Ordering keeps moving ahead while execution follows behind it.'
     },
     {
-      title: 'Attest block n',
-      text: "A bounded number of blocks later, validators with two-thirds of voting power sign block n's divergence digest D_n. This is state attestation finality for n."
+      title: 'Attest it later',
+      text: <>A bounded number of blocks later, validators with two-thirds of voting power sign block <var className="sei-math">n</var>'s divergence digest <span className="sei-math"><var>D</var><sub><var>n</var></sub></span>. This is state attestation finality for <var className="sei-math">n</var>.</>
     }
   ];
   const last = steps.length - 1;
@@ -242,12 +275,12 @@ export const GigaAsyncPipeline = () => {
             })}
 
             <line x1={244} y1={54} x2={244} y2={204} stroke={accent} strokeWidth="1.4" strokeDasharray="4 3" />
-            <text x={244} y={46} fontSize="10" textAnchor="middle" fill={accent} fontWeight="600">ordering finality for n</text>
+            <text x={244} y={46} fontSize="10" textAnchor="middle" fill={accent} fontWeight="600">ordering finality for {tex('n', 10)}</text>
             <g style={shown(step >= 3)}>
               <line x1={244} y1={204} x2={626} y2={204} stroke={ink} strokeOpacity="0.4" strokeWidth="1" strokeDasharray="3 3" markerEnd="url(#gap-a)" />
-              <text x={437} y={198} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">attestation for n lags by x blocks</text>
+              <text x={437} y={198} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">attestation for {tex('n', 9.5)} lags by {tex('x', 9.5)} blocks</text>
               <line x1={816} y1={162} x2={816} y2={204} stroke={gold} strokeWidth="1.4" strokeDasharray="4 3" />
-              <text x={744} y={216} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.85" fontWeight="600">state attestation finality for n</text>
+              <text x={744} y={216} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.85" fontWeight="600">state attestation finality for {tex('n', 10)}</text>
             </g>
 
             <line x1={116} y1={228} x2={836} y2={228} stroke={ink} strokeOpacity="0.4" strokeWidth="1" markerEnd="url(#gap-a)" />
@@ -357,6 +390,19 @@ export const GigaLanesAndCuts = () => {
   const accent = 'var(--sei-maroon-50)';
   const box = { fill: ink, fillOpacity: 0.05, stroke: ink, strokeOpacity: 0.35, strokeWidth: 1 };
   const lanes = [0, 1, 2];
+  const math = 'var(--sei-font-math)';
+  const tex = (expr, size, rest) => {
+    const drop = size * 0.24;
+    let low = false;
+    const parts = expr.match(/_\{[^}]*\}|_[A-Za-z0-9]|[A-Za-z]+|[0-9.]+|[-+=]|[^\sA-Za-z0-9_.+=-]/g).map((tok, i) => {
+      const sub = tok[0] === '_';
+      const body = sub ? tok.replace(/^_\{?|\}$/g, '') : /^[-+=]$/.test(tok) ? '\u2005' + tok.replace('-', '\u2212') + '\u2005' : tok;
+      const shift = sub ? drop : low ? -drop : undefined;
+      low = sub;
+      return <tspan key={i} fontFamily={math} fontWeight="400" fontSize={size * (sub ? 0.84 : 1.2)} fontStyle={/^[A-Za-z]$/.test(body) ? 'italic' : undefined} dy={shift}>{body}</tspan>;
+    });
+    return <>{parts}{rest ? <tspan dy={low ? -drop : undefined}>{rest}</tspan> : null}</>;
+  };
   return (
     <div className="not-prose w-full my-5">
       <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
@@ -390,7 +436,7 @@ export const GigaLanesAndCuts = () => {
 
           <g>
             <rect x={520} y={62} width={128} height={58} rx={8} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.4" />
-            <text x={584} y={84} fontSize="10.5" textAnchor="middle" fill={ink}>paper: f + 1 replicas</text>
+            <text x={584} y={84} fontSize="10.5" textAnchor="middle" fill={ink}>paper: {tex('f + 1', 10.5)} replicas</text>
             <text x={584} y={100} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">stake-weighted in implementation</text>
             <line x1={520} y1={91} x2={500} y2={91} stroke={ink} strokeOpacity="0.5" strokeWidth="1.1" markerEnd="url(#glc-a)" />
           </g>
@@ -406,7 +452,7 @@ export const GigaLanesAndCuts = () => {
           <text x={684} y={239} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">off the critical path</text>
         </svg>
       </div>
-      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">Each validator will chain batches into its own lane. The whitepaper uses f + 1 replica votes for availability. The implementation applies stake-weighted thresholds.</div>
+      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">Each validator will chain batches into its own lane. The whitepaper uses <span className="sei-math"><var>f</var> + 1</span> replica votes for availability. The implementation applies stake-weighted thresholds.</div>
     </div>
   );
 };
@@ -415,6 +461,19 @@ export const GigaSlotPipeline = () => {
   const ink = 'currentColor';
   const accent = 'var(--sei-maroon-50)';
   const slots = [0, 1, 2];
+  const math = 'var(--sei-font-math)';
+  const tex = (expr, size, rest) => {
+    const drop = size * 0.24;
+    let low = false;
+    const parts = expr.match(/_\{[^}]*\}|_[A-Za-z0-9]|[A-Za-z]+|[0-9.]+|[-+=]|[^\sA-Za-z0-9_.+=-]/g).map((tok, i) => {
+      const sub = tok[0] === '_';
+      const body = sub ? tok.replace(/^_\{?|\}$/g, '') : /^[-+=]$/.test(tok) ? '\u2005' + tok.replace('-', '\u2212') + '\u2005' : tok;
+      const shift = sub ? drop : low ? -drop : undefined;
+      low = sub;
+      return <tspan key={i} fontFamily={math} fontWeight="400" fontSize={size * (sub ? 0.84 : 1.2)} fontStyle={/^[A-Za-z]$/.test(body) ? 'italic' : undefined} dy={shift}>{body}</tspan>;
+    });
+    return <>{parts}{rest ? <tspan dy={low ? -drop : undefined}>{rest}</tspan> : null}</>;
+  };
   return (
     <div className="not-prose w-full my-5">
       <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
@@ -429,7 +488,7 @@ export const GigaSlotPipeline = () => {
             const y = 46 + i * 50;
             return (
               <g key={'s' + i}>
-                <text x={x - 12} y={y + 20} fontSize="11" textAnchor="end" fill={ink} fillOpacity="0.75">slot s{i > 0 ? '+' + i : ''}</text>
+                <text x={x - 12} y={y + 20} fontSize="11" textAnchor="end" fill={ink} fillOpacity="0.75">slot {tex(i > 0 ? 's+' + i : 's', 11)}</text>
                 <rect x={x} y={y} width={210} height={30} rx={5} fill={accent} fillOpacity="0.16" stroke={accent} strokeWidth="1" />
                 <text x={x + 105} y={y + 19} fontSize="10" textAnchor="middle" fill={ink}>Prepare (PrepareQC)</text>
                 <rect x={x + 210} y={y} width={210} height={30} rx={5} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.4" strokeWidth="1" />
@@ -438,7 +497,7 @@ export const GigaSlotPipeline = () => {
             );
           })}
           <line x1={235} y1={40} x2={235} y2={182} stroke={ink} strokeOpacity="0.3" strokeWidth="1" strokeDasharray="3 3" />
-          <text x={640} y={36} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">next slot starts once the Prepare message for s is seen</text>
+          <text x={640} y={36} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">next slot starts once the Prepare message for {tex('s', 9.5)} is seen</text>
 
           <line x1={130} y1={196} x2={340} y2={196} stroke={ink} strokeOpacity="0.5" strokeWidth="1" markerStart="url(#gsp-a)" markerEnd="url(#gsp-a)" />
           <text x={235} y={212} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">1 round trip</text>
@@ -447,7 +506,7 @@ export const GigaSlotPipeline = () => {
           <text x={630} y={208} fontSize="10.5" textAnchor="middle" fill={ink} fillOpacity="0.8">steady state: one cut per 1.5 round trips</text>
         </svg>
       </div>
-      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">Slots will overlap: replicas will begin slot s+1 as soon as they see the Prepare message for slot s. The target is an effective steady-state cadence of one committed cut per 1.5 network round trips, not per-transaction latency.</div>
+      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">Slots will overlap: replicas will begin slot <span className="sei-math"><var>s</var> + 1</span> as soon as they see the Prepare message for slot <var className="sei-math">s</var>. The target is an effective steady-state cadence of one committed cut per 1.5 network round trips, not per-transaction latency.</div>
     </div>
   );
 };
@@ -464,20 +523,33 @@ export const GigaAttestationFlow = () => {
     { b: 'n+2', from: 2 },
     { b: 'n+x', from: 4 }
   ];
+  const math = 'var(--sei-font-math)';
+  const tex = (expr, size, rest) => {
+    const drop = size * 0.24;
+    let low = false;
+    const parts = expr.match(/_\{[^}]*\}|_[A-Za-z0-9]|[A-Za-z]+|[0-9.]+|[-+=]|[^\sA-Za-z0-9_.+=-]/g).map((tok, i) => {
+      const sub = tok[0] === '_';
+      const body = sub ? tok.replace(/^_\{?|\}$/g, '') : /^[-+=]$/.test(tok) ? '\u2005' + tok.replace('-', '\u2212') + '\u2005' : tok;
+      const shift = sub ? drop : low ? -drop : undefined;
+      low = sub;
+      return <tspan key={i} fontFamily={math} fontWeight="400" fontSize={size * (sub ? 0.84 : 1.2)} fontStyle={/^[A-Za-z]$/.test(body) ? 'italic' : undefined} dy={shift}>{body}</tspan>;
+    });
+    return <>{parts}{rest ? <tspan dy={low ? -drop : undefined}>{rest}</tspan> : null}</>;
+  };
   const stages = [
-    { x: 96, label: 'execute block n', sub: 'deterministic Apply', from: 1 },
+    { x: 96, label: <>execute block {tex('n', 10.5)}</>, sub: 'deterministic Apply', from: 1 },
     { x: 296, label: 'write log', sub: 'last write wins', from: 2 },
-    { x: 496, label: 'd_n = LtHash(...)', sub: 'writes, receipts, gas', from: 3 }
+    { x: 496, label: tex('d_n = LtHash(...)', 10.5), sub: 'writes, receipts, gas', from: 3 }
   ];
 
   const steps = [
     {
-      title: 'Order block n',
-      text: 'Consensus fixes the position of block n. Its order is final, but nothing in it has executed yet.'
+      title: 'Order the block',
+      text: <>Consensus fixes the position of block <var className="sei-math">n</var>. Its order is final, but nothing in it has executed yet.</>
     },
     {
       title: 'Execute it',
-      text: 'Every node applies block n to the same starting state. Execution is deterministic, so conforming nodes derive the same result without communicating. Ordering meanwhile moves on to block n+1.'
+      text: <>Every node applies block <var className="sei-math">n</var> to the same starting state. Execution is deterministic, so conforming nodes derive the same result without communicating. Ordering meanwhile moves on to block <span className="sei-math"><var>n</var> + 1</span>.</>
     },
     {
       title: 'Resolve the write log',
@@ -485,11 +557,11 @@ export const GigaAttestationFlow = () => {
     },
     {
       title: 'Hash it into a digest',
-      text: 'A lattice hash, LtHash, combines those records into d_n. Validators sign a compact commitment to it, the digest D_n.'
+      text: <>A lattice hash, LtHash, combines those records into <span className="sei-math"><var>d</var><sub><var>n</var></sub></span>. Validators sign a compact commitment to it, the digest <span className="sei-math"><var>D</var><sub><var>n</var></sub></span>.</>
     },
     {
       title: 'Attest in a later block',
-      text: 'Once validators with two-thirds of voting power have signed D_n, a later block, n+x, includes the attestation. This is state attestation finality for block n.'
+      text: <>Once validators with two-thirds of voting power have signed <span className="sei-math"><var>D</var><sub><var>n</var></sub></span>, a later block, <span className="sei-math"><var>n</var> + <var>x</var></span>, includes the attestation. This is state attestation finality for block <var className="sei-math">n</var>.</>
     },
     {
       title: 'Contain divergence',
@@ -606,7 +678,7 @@ export const GigaAttestationFlow = () => {
             <g fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3">
               {blocks.map((blk, i) => (blk.from > 0 ? <rect key={'ghost' + blk.b} x={64 + i * 158} y={44} width={104} height={42} rx={7} style={ghost(step < blk.from)} /> : null))}
               {stages.map((s) => (
-                <rect key={'ghost' + s.label} x={s.x} y={124} width={168} height={48} rx={8} style={ghost(step < s.from)} />
+                <rect key={'ghost' + s.x} x={s.x} y={124} width={168} height={48} rx={8} style={ghost(step < s.from)} />
               ))}
               <rect x={696} y={124} width={128} height={48} rx={8} style={ghost(step < 3)} />
               <rect x={96} y={210} width={728} height={52} rx={8} style={ghost(step < 5)} />
@@ -618,7 +690,7 @@ export const GigaAttestationFlow = () => {
                 <g key={blk.b} style={slideIn(step >= blk.from, -16, 0)}>
                   {i > 0 ? <line x1={168 + (i - 1) * 158} y1={65} x2={218 + (i - 1) * 158} y2={65} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gaf-a)" strokeDasharray={later ? '3 4' : undefined} /> : null}
                   <rect x={64 + i * 158} y={44} width={104} height={42} rx={7} fill={isN ? accent : later ? gold : ink} fillOpacity={isN || later ? 0.14 : 0.05} stroke={isN ? accent : later ? gold : ink} strokeOpacity={isN ? 0.9 : later ? 1 : 0.4} strokeWidth={isN || later ? 1.4 : 1} />
-                  <text x={116 + i * 158} y={69} fontSize="11" textAnchor="middle" fill={ink}>block {blk.b}</text>
+                  <text x={116 + i * 158} y={69} fontSize="11" textAnchor="middle" fill={ink}>block {tex(blk.b, 11)}</text>
                 </g>
               );
             })}
@@ -627,7 +699,7 @@ export const GigaAttestationFlow = () => {
 
             <path d="M 274 86 C 274 108, 180 100, 180 120" fill="none" stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gaf-a)" style={slideIn(step >= 1, 0, -8)} />
             {stages.map((s, i) => (
-              <g key={s.label} style={slideIn(step >= s.from, -12, 0)}>
+              <g key={s.x} style={slideIn(step >= s.from, -12, 0)}>
                 {i > 0 ? <line x1={s.x - 32} y1={148} x2={s.x - 4} y2={148} stroke={ink} strokeOpacity="0.5" strokeWidth="1.1" markerEnd="url(#gaf-a)" /> : null}
                 <rect x={s.x} y={124} width={168} height={48} rx={8} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.4" />
                 <text x={s.x + 84} y={144} fontSize="10.5" textAnchor="middle" fill={ink}>{s.label}</text>
@@ -637,13 +709,13 @@ export const GigaAttestationFlow = () => {
             <g style={slideIn(step >= 3, -12, 0, 250)}>
               <line x1={664} y1={148} x2={692} y2={148} stroke={ink} strokeOpacity="0.5" strokeWidth="1.1" markerEnd="url(#gaf-a)" />
               <rect x={696} y={124} width={128} height={48} rx={8} fill={gold} fillOpacity="0.18" stroke={gold} strokeWidth="1.2" />
-              <text x={760} y={144} fontSize="10.5" textAnchor="middle" fill={ink}>digest D_n</text>
+              <text x={760} y={144} fontSize="10.5" textAnchor="middle" fill={ink}>digest {tex('D_n', 10.5)}</text>
               <text x={760} y={160} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.65">compact commitment</text>
             </g>
             <g style={slideIn(attested, 0, 8, 200)}>
               <line x1={716} y1={122} x2={716} y2={91} stroke={gold} strokeWidth="1.4" strokeDasharray="4 3" markerEnd="url(#gaf-b)" />
               <text x={726} y={102} fontSize="9.5" fill={ink} fillOpacity="0.75">2/3 voting power,</text>
-              <text x={726} y={115} fontSize="9.5" fill={ink} fillOpacity="0.75">included in block n+x</text>
+              <text x={726} y={115} fontSize="9.5" fill={ink} fillOpacity="0.75">included in block {tex('n+x', 9.5)}</text>
             </g>
 
             <g style={slideIn(step >= 5, 0, 10)}>
@@ -946,6 +1018,19 @@ export const GigaStorageArchitecture = () => {
   const ink = 'currentColor';
   const accent = 'var(--sei-maroon-50)';
   const gold = 'var(--sei-diagram-gold, var(--sei-gold-100))';
+  const math = 'var(--sei-font-math)';
+  const tex = (expr, size, rest) => {
+    const drop = size * 0.24;
+    let low = false;
+    const parts = expr.match(/_\{[^}]*\}|_[A-Za-z0-9]|[A-Za-z]+|[0-9.]+|[-+=]|[^\sA-Za-z0-9_.+=-]/g).map((tok, i) => {
+      const sub = tok[0] === '_';
+      const body = sub ? tok.replace(/^_\{?|\}$/g, '') : /^[-+=]$/.test(tok) ? '\u2005' + tok.replace('-', '\u2212') + '\u2005' : tok;
+      const shift = sub ? drop : low ? -drop : undefined;
+      low = sub;
+      return <tspan key={i} fontFamily={math} fontWeight="400" fontSize={size * (sub ? 0.84 : 1.2)} fontStyle={/^[A-Za-z]$/.test(body) ? 'italic' : undefined} dy={shift}>{body}</tspan>;
+    });
+    return <>{parts}{rest ? <tspan dy={low ? -drop : undefined}>{rest}</tspan> : null}</>;
+  };
   return (
     <div className="not-prose w-full my-5">
       <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
@@ -976,14 +1061,14 @@ export const GigaStorageArchitecture = () => {
 
           <text x={690} y={32} fontSize="12" fontWeight="600" textAnchor="middle" fill={ink}>commitment path</text>
           <rect x={580} y={44} width={220} height={40} rx={7} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.45" />
-          <text x={690} y={69} fontSize="10.5" textAnchor="middle" fill={ink}>write log of block n</text>
+          <text x={690} y={69} fontSize="10.5" textAnchor="middle" fill={ink}>write log of block {tex('n', 10.5)}</text>
           <line x1={690} y1={84} x2={690} y2={106} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gsa-a)" />
           <rect x={580} y={110} width={220} height={44} rx={7} fill={accent} fillOpacity="0.1" stroke={accent} strokeWidth="1.1" />
-          <text x={690} y={129} fontSize="10.5" textAnchor="middle" fill={ink}>lattice hash d_n (LtHash)</text>
+          <text x={690} y={129} fontSize="10.5" textAnchor="middle" fill={ink}>lattice hash {tex('d_n', 10.5, ' (LtHash)')}</text>
           <text x={690} y={145} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.6">incremental, order-independent</text>
           <line x1={690} y1={154} x2={690} y2={176} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gsa-a)" />
           <rect x={580} y={180} width={220} height={40} rx={7} fill={gold} fillOpacity="0.16" stroke={gold} strokeWidth="1.1" />
-          <text x={690} y={205} fontSize="10.5" textAnchor="middle" fill={ink}>D_n attested by 2/3 voting power</text>
+          <text x={690} y={205} fontSize="10.5" textAnchor="middle" fill={ink}>{tex('D_n', 10.5, ' attested by 2/3 voting power')}</text>
           <rect x={580} y={246} width={220} height={40} rx={7} fill={ink} fillOpacity="0.03" stroke={ink} strokeOpacity="0.3" strokeDasharray="4 3" />
           <text x={690} y={262} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">disputes: compare chunk digests,</text>
           <text x={690} y={276} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">bisect, replay one range</text>
@@ -999,6 +1084,19 @@ export const GigaBudWindow = () => {
   const accent = 'var(--sei-maroon-50)';
   const gold = 'var(--sei-diagram-gold, var(--sei-gold-100))';
   const leaves = ['(key a, value, n, prev)', '(key b, value, n, prev)', '(key c, value, n, prev)'];
+  const math = 'var(--sei-font-math)';
+  const tex = (expr, size, rest) => {
+    const drop = size * 0.24;
+    let low = false;
+    const parts = expr.match(/_\{[^}]*\}|_[A-Za-z0-9]|[A-Za-z]+|[0-9.]+|[-+=]|[^\sA-Za-z0-9_.+=-]/g).map((tok, i) => {
+      const sub = tok[0] === '_';
+      const body = sub ? tok.replace(/^_\{?|\}$/g, '') : /^[-+=]$/.test(tok) ? '\u2005' + tok.replace('-', '\u2212') + '\u2005' : tok;
+      const shift = sub ? drop : low ? -drop : undefined;
+      low = sub;
+      return <tspan key={i} fontFamily={math} fontWeight="400" fontSize={size * (sub ? 0.84 : 1.2)} fontStyle={/^[A-Za-z]$/.test(body) ? 'italic' : undefined} dy={shift}>{body}</tspan>;
+    });
+    return <>{parts}{rest ? <tspan dy={low ? -drop : undefined}>{rest}</tspan> : null}</>;
+  };
   return (
     <div className="not-prose w-full my-5">
       <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
@@ -1017,13 +1115,13 @@ export const GigaBudWindow = () => {
           ))}
           <text x={141} y={148} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">this block's writes, sorted by key</text>
           <rect x={264} y={68} width={92} height={32} rx={6} fill={accent} fillOpacity="0.12" stroke={accent} strokeWidth="1.2" />
-          <text x={310} y={88} fontSize="10.5" textAnchor="middle" fill={ink}>root U_n</text>
+          <text x={310} y={88} fontSize="10.5" textAnchor="middle" fill={ink}>root {tex('U_n', 10.5)}</text>
           <line x1={356} y1={84} x2={392} y2={84} stroke={ink} strokeOpacity="0.5" strokeWidth="1.1" markerEnd="url(#gbw-a)" />
           <rect x={396} y={62} width={170} height={44} rx={7} fill={gold} fillOpacity="0.16" stroke={gold} strokeWidth="1.1" />
-          <text x={481} y={81} fontSize="10" textAnchor="middle" fill={ink}>attested with D_n</text>
+          <text x={481} y={81} fontSize="10" textAnchor="middle" fill={ink}>attested with {tex('D_n', 10)}</text>
           <text x={481} y={97} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.65">same 2/3 voting-power schedule</text>
           <rect x={598} y={54} width={222} height={60} rx={7} fill={ink} fillOpacity="0.04" stroke={ink} strokeOpacity="0.35" strokeDasharray="4 3" />
-          <text x={709} y={76} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.8">proof = Merkle path to attested U_n;</text>
+          <text x={709} y={76} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.8">proof = Merkle path to attested {tex('U_n', 9.5, ';')}</text>
           <text x={709} y={91} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.8">two proofs bracket an unmodified span</text>
           <text x={709} y={106} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.8">cost scales with the block's updates</text>
 
@@ -1035,9 +1133,14 @@ export const GigaBudWindow = () => {
           {[0, 1, 2, 3].map((i) => (
             <path key={'w1' + i} d={`M ${70 + i * 184} 186 L ${70 + i * 184} 180 L ${208 + i * 184} 180 L ${208 + i * 184} 186`} fill="none" stroke={accent} strokeWidth="1.2" />
           ))}
-          <text x={139} y={172} fontSize="9" textAnchor="middle" fill={accent}>SuperBUD, e blocks</text>
+          <text x={139} y={172} fontSize="9" textAnchor="middle" fill={accent}>SuperBUD, {tex('e', 9)} blocks</text>
           <path d="M 70 162 L 70 154 L 806 154 L 806 162" fill="none" stroke={accent} strokeOpacity="0.7" strokeWidth="1.2" strokeDasharray="5 4" />
-          <text x={438} y={146} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">guaranteed proof window: the last e^Lmax blocks (governance-set); older claims need archive nodes</text>
+          <text x={438} y={146} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">
+            guaranteed proof window: the last {tex('e', 9.5)}
+            <tspan fontFamily={math} fontSize={8} fontStyle="italic" dy={-4}>L</tspan>
+            <tspan fontFamily={math} fontSize={6.5} dy={1.5}>max</tspan>
+            <tspan dy={2.5}> blocks (governance-set); older claims need archive nodes</tspan>
+          </text>
           <text x={520} y={232} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">touch transactions refresh a stale key's anchor; deletions leave tombstones for exclusion proofs</text>
         </svg>
       </div>
@@ -1307,6 +1410,19 @@ export const GigaFinalitySignals = () => {
   const accent = 'var(--sei-maroon-50)';
   const gold = 'var(--sei-diagram-gold, var(--sei-gold-100))';
   const hairline = 'rgba(128, 128, 128, 0.25)';
+  const math = 'var(--sei-font-math)';
+  const tex = (expr, size, rest) => {
+    const drop = size * 0.24;
+    let low = false;
+    const parts = expr.match(/_\{[^}]*\}|_[A-Za-z0-9]|[A-Za-z]+|[0-9.]+|[-+=]|[^\sA-Za-z0-9_.+=-]/g).map((tok, i) => {
+      const sub = tok[0] === '_';
+      const body = sub ? tok.replace(/^_\{?|\}$/g, '') : /^[-+=]$/.test(tok) ? '\u2005' + tok.replace('-', '\u2212') + '\u2005' : tok;
+      const shift = sub ? drop : low ? -drop : undefined;
+      low = sub;
+      return <tspan key={i} fontFamily={math} fontWeight="400" fontSize={size * (sub ? 0.84 : 1.2)} fontStyle={/^[A-Za-z]$/.test(body) ? 'italic' : undefined} dy={shift}>{body}</tspan>;
+    });
+    return <>{parts}{rest ? <tspan dy={low ? -drop : undefined}>{rest}</tspan> : null}</>;
+  };
   const facts = [
     { x: 200, label: 'position fixed', color: accent, from: 0 },
     { x: 376, label: 'result known', color: ink, from: 1 },
@@ -1461,7 +1577,7 @@ export const GigaFinalitySignals = () => {
               <path d="M 689 96 Q 689 126 506 158" fill="none" stroke={ink} strokeOpacity="0.5" strokeWidth="1.1" strokeDasharray="4 3" markerEnd="url(#gfs-a)" />
               <rect x={284} y={136} width={218} height={52} rx={8} fill={gold} fillOpacity="0.14" stroke={gold} strokeWidth="1.2" />
               <text x={393} y={157} fontSize="10.5" textAnchor="middle" fontWeight="600" fill={ink}>state attestation finality</text>
-              <text x={393} y={174} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">2/3 voting-power digest, x blocks later</text>
+              <text x={393} y={174} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">2/3 voting-power digest, {tex('x', 9.5)} blocks later</text>
             </g>
 
             <g style={slideIn(step >= 3, -12, 0)}>
