@@ -21,6 +21,8 @@
 //     network="testnet"
 //     description="Read the SEI balance of an address at the latest block."
 //   />
+//
+// `network` is "testnet" (the default), "mainnet", or "giga-testnet".
 export const RunSnippet = (props) => {
 	const {
 		method = 'eth_blockNumber',
@@ -36,10 +38,12 @@ export const RunSnippet = (props) => {
 	// --- config (kept inside the component: module-level decls crash in Mintlify) ---
 	const ENDPOINTS = {
 		testnet: 'https://evm-rpc-testnet.sei-apis.com',
-		mainnet: 'https://evm-rpc.sei-apis.com'
+		mainnet: 'https://evm-rpc.sei-apis.com',
+		'giga-testnet': 'https://rpc.giga-testnet-1.platform.sei.io'
 	};
 	const rpcUrl = endpoint || ENDPOINTS[network] || ENDPOINTS.testnet;
-	const networkLabel = network === 'mainnet' ? 'Sei Mainnet' : network === 'testnet' ? 'Sei Testnet' : network;
+	const networkLabel =
+		network === 'mainnet' ? 'Sei Mainnet' : network === 'testnet' ? 'Sei Testnet' : network === 'giga-testnet' ? 'Sei Giga Testnet' : network;
 
 	const requestBody = { jsonrpc: '2.0', id: 1, method, params };
 	const requestJson = JSON.stringify(requestBody, null, 2);
@@ -85,7 +89,8 @@ export const RunSnippet = (props) => {
 				setElapsed(Math.round(performance.now() - startedAt));
 			}
 			if (data && data.error) {
-				setErrorMsg(data.error.message || 'RPC returned an error');
+				const code = typeof data.error.code === 'number' ? `[${data.error.code}] ` : '';
+				setErrorMsg(code + (data.error.message || 'RPC returned an error'));
 				setPhase('error');
 				return;
 			}

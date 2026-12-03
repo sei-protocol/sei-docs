@@ -72,7 +72,7 @@ The Sei Giga tab comes right after the EVM tab. It covers Sei's next-generation 
 - **Overview**: What Sei Giga is, what is live today, the developer guide, the technical specification, and what Giga changes for node operators
 - **Giga Testnet**: How to connect to `giga-testnet-1`, how it differs from Sei Testnet, its RPC limits, and which RPC methods it serves
 
-The Giga testnet pages state the testnet build that they were checked against, and which values come from live calls rather than from the build's code. When the testnet is upgraded or reset, check the RPC limits and the RPC method list against the live RPC again. The same testnet values also appear in `learn/dev-chains.mdx`, `learn/faucet.mdx`, `evm/networks.mdx`, `ai/sei-skill/index.mdx`, `snippets/add-sei-button.jsx`, `skill.md`, and `scripts/generate-llms.mjs`. Update those files in the same change.
+The Giga testnet pages state the testnet build that they were checked against, and which values come from live calls rather than from the build's code. When the testnet is upgraded or reset, check the RPC limits and the RPC method list against the live RPC again. The same testnet values also appear in `learn/dev-chains.mdx`, `learn/faucet.mdx`, `evm/networks.mdx`, `ai/sei-skill/index.mdx`, `snippets/add-sei-button.jsx`, `snippets/run-snippet.jsx`, `skill.md`, and `scripts/generate-llms.mjs`. Update those files in the same change.
 
 In prose, call the network "the Giga testnet", and use `giga-testnet-1` where you need its identifier. Use "Sei Giga Testnet" only as a display name: in page titles, the wallet label, and chain definitions. When the testnet gets its public name, search for both forms.
 
