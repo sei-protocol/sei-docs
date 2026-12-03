@@ -1,7 +1,7 @@
 // GigaAutobahnWalkthrough — a steppable, animated walk through the initial
 // Autobahn transaction flow (before Sedna). It starts playing when it scrolls
-// into view and pauses while it is off screen. Readers can also use Play,
-// Pause, Back, Next, and the step dots.
+// into view, loops until a reader pauses it, and pauses while it is off
+// screen. Readers can also use Play, Pause, Back, Next, and the step dots.
 //
 // Mintlify notes: module-level declarations crash in Mintlify, so every
 // constant lives inside the component. Mintlify compiles only Tailwind classes
@@ -89,11 +89,7 @@ export const GigaAutobahnWalkthrough = () => {
 
   useEffect(() => {
     if (!playing) return undefined;
-    if (step >= last) {
-      setPlaying(false);
-      return undefined;
-    }
-    const timer = setTimeout(() => setStep(step + 1), 2000);
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
     return () => clearTimeout(timer);
   }, [playing, step]);
 
@@ -103,7 +99,7 @@ export const GigaAutobahnWalkthrough = () => {
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[entries.length - 1];
-        if (entry.intersectionRatio >= 0.45) {
+        if (entry.intersectionRatio >= 0.3) {
           const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
           auto.current = { armed: false, resume: false };
@@ -112,7 +108,7 @@ export const GigaAutobahnWalkthrough = () => {
           auto.current = { armed: false, resume: true };
         }
       },
-      { threshold: [0, 0.5] }
+      { threshold: [0, 0.35] }
     );
     observer.observe(node);
     return () => observer.disconnect();

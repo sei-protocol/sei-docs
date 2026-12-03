@@ -137,11 +137,7 @@ export const GigaAsyncPipeline = () => {
 
   useEffect(() => {
     if (!playing) return undefined;
-    if (step >= last) {
-      setPlaying(false);
-      return undefined;
-    }
-    const timer = setTimeout(() => setStep(step + 1), 2000);
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
     return () => clearTimeout(timer);
   }, [playing, step]);
 
@@ -151,7 +147,7 @@ export const GigaAsyncPipeline = () => {
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[entries.length - 1];
-        if (entry.intersectionRatio >= 0.45) {
+        if (entry.intersectionRatio >= 0.3) {
           const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
           auto.current = { armed: false, resume: false };
@@ -160,7 +156,7 @@ export const GigaAsyncPipeline = () => {
           auto.current = { armed: false, resume: true };
         }
       },
-      { threshold: [0, 0.5] }
+      { threshold: [0, 0.35] }
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -522,11 +518,7 @@ export const GigaAttestationFlow = () => {
 
   useEffect(() => {
     if (!playing) return undefined;
-    if (step >= last) {
-      setPlaying(false);
-      return undefined;
-    }
-    const timer = setTimeout(() => setStep(step + 1), 2000);
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
     return () => clearTimeout(timer);
   }, [playing, step]);
 
@@ -536,7 +528,7 @@ export const GigaAttestationFlow = () => {
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[entries.length - 1];
-        if (entry.intersectionRatio >= 0.45) {
+        if (entry.intersectionRatio >= 0.3) {
           const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
           auto.current = { armed: false, resume: false };
@@ -545,7 +537,7 @@ export const GigaAttestationFlow = () => {
           auto.current = { armed: false, resume: true };
         }
       },
-      { threshold: [0, 0.5] }
+      { threshold: [0, 0.35] }
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -767,11 +759,7 @@ export const GigaOccDiagram = () => {
 
   useEffect(() => {
     if (!playing) return undefined;
-    if (step >= last) {
-      setPlaying(false);
-      return undefined;
-    }
-    const timer = setTimeout(() => setStep(step + 1), 2000);
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
     return () => clearTimeout(timer);
   }, [playing, step]);
 
@@ -781,7 +769,7 @@ export const GigaOccDiagram = () => {
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[entries.length - 1];
-        if (entry.intersectionRatio >= 0.45) {
+        if (entry.intersectionRatio >= 0.3) {
           const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
           auto.current = { armed: false, resume: false };
@@ -790,7 +778,7 @@ export const GigaOccDiagram = () => {
           auto.current = { armed: false, resume: true };
         }
       },
-      { threshold: [0, 0.5] }
+      { threshold: [0, 0.35] }
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -1121,11 +1109,7 @@ export const GigaMergeRule = () => {
 
   useEffect(() => {
     if (!playing) return undefined;
-    if (step >= last) {
-      setPlaying(false);
-      return undefined;
-    }
-    const timer = setTimeout(() => setStep(step + 1), 2000);
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
     return () => clearTimeout(timer);
   }, [playing, step]);
 
@@ -1135,7 +1119,7 @@ export const GigaMergeRule = () => {
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[entries.length - 1];
-        if (entry.intersectionRatio >= 0.45) {
+        if (entry.intersectionRatio >= 0.3) {
           const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
           auto.current = { armed: false, resume: false };
@@ -1144,7 +1128,7 @@ export const GigaMergeRule = () => {
           auto.current = { armed: false, resume: true };
         }
       },
-      { threshold: [0, 0.5] }
+      { threshold: [0, 0.35] }
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -1369,11 +1353,7 @@ export const GigaFinalitySignals = () => {
 
   useEffect(() => {
     if (!playing) return undefined;
-    if (step >= last) {
-      setPlaying(false);
-      return undefined;
-    }
-    const timer = setTimeout(() => setStep(step + 1), 2000);
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
     return () => clearTimeout(timer);
   }, [playing, step]);
 
@@ -1383,7 +1363,7 @@ export const GigaFinalitySignals = () => {
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[entries.length - 1];
-        if (entry.intersectionRatio >= 0.45) {
+        if (entry.intersectionRatio >= 0.3) {
           const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
           auto.current = { armed: false, resume: false };
@@ -1392,7 +1372,7 @@ export const GigaFinalitySignals = () => {
           auto.current = { armed: false, resume: true };
         }
       },
-      { threshold: [0, 0.5] }
+      { threshold: [0, 0.35] }
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -1603,11 +1583,7 @@ export const GigaParallelismContrast = () => {
 
   useEffect(() => {
     if (!playing) return undefined;
-    if (step >= last) {
-      setPlaying(false);
-      return undefined;
-    }
-    const timer = setTimeout(() => setStep(step + 1), 2000);
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
     return () => clearTimeout(timer);
   }, [playing, step]);
 
@@ -1617,7 +1593,7 @@ export const GigaParallelismContrast = () => {
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[entries.length - 1];
-        if (entry.intersectionRatio >= 0.45) {
+        if (entry.intersectionRatio >= 0.3) {
           const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
           auto.current = { armed: false, resume: false };
@@ -1626,7 +1602,7 @@ export const GigaParallelismContrast = () => {
           auto.current = { armed: false, resume: true };
         }
       },
-      { threshold: [0, 0.5] }
+      { threshold: [0, 0.35] }
     );
     observer.observe(node);
     return () => observer.disconnect();
