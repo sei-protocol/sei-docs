@@ -14,11 +14,11 @@ This page specifies the Sei Giga protocol as defined in the [Giga whitepaper v2.
 | Property                  | Specification                                                                                     |
 | ------------------------- | -------------------------------------------------------------------------------------------------- |
 | Chain type                | Permissionless Proof-of-Stake EVM Layer 1. SEI will remain the native gas, fee, and staking asset   |
-| Fault model               | Whitepaper model: `n = 3f + 1` replicas, up to `f` faulty. The implementation weights votes by stake |
+| Fault model               | Whitepaper model: $n = 3f + 1$ replicas, up to $f$ faulty. The implementation weights votes by stake |
 | Synchrony assumption      | Partial synchrony: under the stated fault and cryptographic assumptions, safety does not depend on network timing. Liveness resumes after network stabilization |
 | Consensus                 | Autobahn: per-validator data lanes with leader-driven cut-of-tips ordering                          |
-| Data availability quorum  | Whitepaper: `f + 1` replica votes (Proof of Availability). Implementation thresholds are stake-weighted |
-| Ordering quorum           | Whitepaper: `n - f` prepare/commit votes. Implementation thresholds are stake-weighted              |
+| Data availability quorum  | Whitepaper: $f + 1$ replica votes (Proof of Availability). Implementation thresholds are stake-weighted |
+| Ordering quorum           | Whitepaper: $n - f$ prepare/commit votes. Implementation thresholds are stake-weighted              |
 | Consensus cadence         | Effective steady-state cadence of one committed cut per 1.5 network round trips under pipelining, not submission-to-finality latency |
 | Execution                 | Asynchronous, post-ordering, and deterministic, with Block-STM-style optimistic concurrency control |
 | State attestation         | Two-thirds voting-power signatures over per-block lattice-hash divergence digests, included in a later block |
@@ -32,10 +32,10 @@ This page specifies the Sei Giga protocol as defined in the [Giga whitepaper v2.
 
 ## Network and security model
 
-The equations in the whitepaper use a replica-count model with `n = 3f + 1`, of which at most `f` replicas are Byzantine. The `sei-chain` implementation applies stake-weighted voting thresholds. When you reason about the live network, do not interpret `f` as a raw validator count. Under the whitepaper's fault and cryptographic assumptions, even an extended network delay does not allow two conflicting proposals to receive valid commit certificates. The network may pause during a disruption and resume when message delays return within the protocol's timing bounds.
+The equations in the whitepaper use a replica-count model with $n = 3f + 1$, of which at most $f$ replicas are Byzantine. The `sei-chain` implementation applies stake-weighted voting thresholds. When you reason about the live network, do not interpret $f$ as a raw validator count. Under the whitepaper's fault and cryptographic assumptions, even an extended network delay does not allow two conflicting proposals to receive valid commit certificates. The network may pause during a disruption and resume when message delays return within the protocol's timing bounds.
 
 - Safety: no two conflicting proposals can both obtain a valid commit certificate in the same consensus slot. Attesting to two different divergence digests for the same finalized block will be slashable equivocation. This is because quorum intersection guarantees that at least one honest validator would have to sign both.
-- Censorship resistance: when a proposal reaches the availability threshold, at least one honest replica stores its data under the stated assumptions. The threshold is `f + 1` replicas in the whitepaper model and stake-weighted in the implementation. A correct leader must then include the proposal in a future cut. This is designed to limit censorship to a finite delay. Users will also be able to submit a transaction to multiple validators at once ([deduplicated at merge](#mev-and-fee-design), with a partial tip refund).
+- Censorship resistance: when a proposal reaches the availability threshold, at least one honest replica stores its data under the stated assumptions. The threshold is $f + 1$ replicas in the whitepaper model and stake-weighted in the implementation. A correct leader must then include the proposal in a future cut. This is designed to limit censorship to a finite delay. Users will also be able to submit a transaction to multiple validators at once ([deduplicated at merge](#mev-and-fee-design), with a partial tip refund).
 - Execution divergence: divergence below one-third of voting power can be isolated. Divergence beyond the Byzantine threshold is designed to pause the chain.
 - Staking: validators will continue to bond SEI and can be slashed for malicious behavior. The complete slashing schedule, reward functions, and tokenomics for Giga are deferred to future work. For today's staking parameters, see [Staking](/learn/general-staking).
 
@@ -45,9 +45,9 @@ Sei Giga will order transactions with [Autobahn](https://arxiv.org/abs/2401.1036
 
 ### Data dissemination: lanes and Proofs of Availability
 
-- Every validator `r` will maintain its own lane: an append-only, hash-chained sequence of transaction batches (called cars). A proposal is the tuple `Prop = ⟨pos, batch, parentRef⟩`, signed by `r`. Here, `pos` is the lane sequence number, and `parentRef` is the hash of the previous proposal in the same lane.
-- Validators that receive a proposal will verify that it extends the lane correctly and return a signed vote over its digest. When the proposer collects `f + 1` matching votes, it will assemble a Proof of Availability (PoA), a certificate that the data is retrievable.
-- `f + 1` is enough because any such quorum contains at least one correct replica that held the full data when it voted. That replica serves the data until all correct replicas have it. Giga's design deliberately keeps the smaller quorum (instead of `2f + 1`) because commitment itself triggers full replication along the execution path. A larger quorum would only add certification latency.
+- Every validator $r$ will maintain its own lane: an append-only, hash-chained sequence of transaction batches (called cars). A proposal is the tuple `Prop = ⟨pos, batch, parentRef⟩`, signed by $r$. Here, `pos` is the lane sequence number, and `parentRef` is the hash of the previous proposal in the same lane.
+- Validators that receive a proposal will verify that it extends the lane correctly and return a signed vote over its digest. When the proposer collects $f + 1$ matching votes, it will assemble a Proof of Availability (PoA), a certificate that the data is retrievable.
+- $f + 1$ is enough because any such quorum contains at least one correct replica that held the full data when it voted. That replica serves the data until all correct replicas have it. Giga's design deliberately keeps the smaller quorum (instead of $2f + 1$) because commitment itself triggers full replication along the execution path. A larger quorum would only add certification latency.
 - The latest proposal in a lane that holds a PoA is the lane's tip. Lanes are hash-chained, so certifying a tip implicitly attests the availability of every earlier proposal in that lane. Earlier entries do not need to be certified again.
 
 <GigaLanesAndCuts />
@@ -58,9 +58,9 @@ All validators will disseminate batches in parallel without waiting for consensu
 
 Consensus will periodically fix a global order by committing a cut, a vector of every lane's current certified tip:
 
-1. Prepare. The slot's leader (chosen by stake-weighted selection, as in Tendermint) will bundle the latest certified tips into a cut proposal. Replicas will validate the PoAs and broadcast prepare votes. At `n - f` votes, these votes form a PrepareQC.
-2. Commit. Replicas will exchange commit votes over the PrepareQC. In the whitepaper's replica-count model, a CommitQC formed from `n - f` votes finalizes the cut.
-3. Pipelining. Slots will overlap. As soon as replicas see the Prepare message for slot `s`, they can begin slot `s + 1`. The next leader may start proposing while the previous cut is still in its commit phase. With quadratic communication and pipelining, the design targets an effective steady-state cadence of one committed cut per 1.5 network round trips. Tendermint uses three full rounds. This cadence is not a per-transaction finality guarantee.
+1. Prepare. The slot's leader (chosen by stake-weighted selection, as in Tendermint) will bundle the latest certified tips into a cut proposal. Replicas will validate the PoAs and broadcast prepare votes. At $n - f$ votes, these votes form a PrepareQC.
+2. Commit. Replicas will exchange commit votes over the PrepareQC. In the whitepaper's replica-count model, a CommitQC formed from $n - f$ votes finalizes the cut.
+3. Pipelining. Slots will overlap. As soon as replicas see the Prepare message for slot $s$, they can begin slot $s + 1$. The next leader may start proposing while the previous cut is still in its commit phase. With quadratic communication and pipelining, the design targets an effective steady-state cadence of one committed cut per 1.5 network round trips. Tendermint uses three full rounds. This cadence is not a per-transaction finality guarantee.
 
 <GigaSlotPipeline />
 
@@ -84,7 +84,7 @@ Giga will separate what consensus decides from what execution produces:
 | Finality                    | Definition                                                                                              | When it holds                        |
 | --------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------ |
 | Ordering finality           | Consensus has finalized the unique total order of transactions induced by a committed cut                 | Sub-250 ms, measured on an internal devnet (not submission-to-receipt latency) |
-| State attestation finality  | A later finalized block includes a valid two-thirds voting-power attestation of the block's divergence digest | A bounded number of blocks later (lag `x` depends on execution timing) |
+| State attestation finality  | A later finalized block includes a valid two-thirds voting-power attestation of the block's divergence digest | A bounded number of blocks later (lag $x$ depends on execution timing) |
 
 Unless stated otherwise, latency claims in Giga materials refer to ordering finality. Under the protocol's stated fault and cryptographic assumptions, ordering finality fixes the transaction sequence. State attestation finality adds a BFT-signed confirmation of the execution results.
 
@@ -96,13 +96,13 @@ Execution happens between these two protocol signals. A receipt becomes availabl
 
 For each finalized block, the protocol specifies the canonical transition `Apply(S_prev, context, block) → (S_new, receipts, gas, writeLog)`. Given the same pre-state, block context, ordered transactions, execution semantics, and serializable parallel schedule, conforming executors should derive byte-identical results without communicating. A transaction revert is itself an execution result and does not invalidate the rest of the block. Because of this intended determinism, execution can run off the consensus critical path.
 
-The execution client is deliberately narrow. It processes transactions and nothing else, with no tracing or log search on the hot path. Incoming blocks are pre-processed in parallel (parsing, sender recovery, signature verification), while exactly one block executes at a time. Receipt generation and indexing happen after execution, so block `n + 1` can start while block `n` post-processes.
+The execution client is deliberately narrow. It processes transactions and nothing else, with no tracing or log search on the hot path. Incoming blocks are pre-processed in parallel (parsing, sender recovery, signature verification), while exactly one block executes at a time. Receipt generation and indexing happen after execution, so block $n + 1$ can start while block $n$ post-processes.
 
 ### Parallel execution: Block-STM-style OCC
 
 Within a block, transactions execute concurrently under optimistic concurrency control (the [Block-STM](https://arxiv.org/abs/2203.06871) approach):
 
-- A later transaction `t_j` depends on an earlier `t_i` when `t_i`'s write set overlaps `t_j`'s read or write set. The block's total order keeps this dependency relation acyclic.
+- A later transaction $t_j$ depends on an earlier $t_i$ when $t_i$'s write set overlaps $t_j$'s read or write set. The block's total order keeps this dependency relation acyclic.
 - All transactions start to execute in parallel, and each buffers its writes privately. For each transaction, a validation phase checks whether any earlier-ordered transaction committed a write into its read or write set after it began. Conflicting transactions are rolled back and re-executed.
 - The committed result is provably identical to sequential execution in block order (a "valid parallel schedule"). When contention is low, most transactions commit on their first attempt. Under sustained contention, the engine may fall back to sequential execution with unchanged semantics. In `sei-chain`, the scheduler retries a transaction up to 10 times before it falls back to the sequential path.
 
@@ -156,11 +156,11 @@ Giga's storage layer is designed for petabyte-per-year data production at full 5
 
 ### Lattice-hash divergence digests
 
-There will be no state root. Instead, Giga will commit to execution results with a homomorphic multiset hash (LtHash, by Lewi, Kim, Maykov, and Weis): `LH(X) = Σ h(x) mod q`. Its collision resistance rests on lattice assumptions (short integer solution style). For each block `n`:
+There will be no state root. Instead, Giga will commit to execution results with a homomorphic multiset hash (LtHash, by Lewi, Kim, Maykov, and Weis): $\mathrm{LH}(X) = \sum_{x \in X} h(x) \bmod q$. Its collision resistance rests on lattice assumptions (short integer solution style). For each block $n$:
 
-- The committed multiset `X_n` will contain one record per surviving write (after intra-block last-write-wins resolution). It will also contain one record per transaction receipt (position-bound) and one gas-accounting record. Each record will be domain-separated by type tag and height.
-- The block digest is `d_n = LH(X_n)`. Validators will attest to the compact commitment `D_n = H(enc(n, d_n))`. The full vector `d_n` will be exchanged only during disputes.
-- Disputes will resolve by bisection. The key space partitions into ranges whose chunk digests sum to the write component of `d_n` by construction. Divergent executors will therefore compare chunk digests and narrow the search. They will replay only the affected range to find the first divergent write, receipt, or gas discrepancy.
+- The committed multiset $X_n$ will contain one record per surviving write (after intra-block last-write-wins resolution). It will also contain one record per transaction receipt (position-bound) and one gas-accounting record. Each record will be domain-separated by type tag and height.
+- The block digest is $d_n = \mathrm{LH}(X_n)$. Validators will attest to the compact commitment $D_n = H(\mathrm{enc}(n, d_n))$. The full vector $d_n$ will be exchanged only during disputes.
+- Disputes will resolve by bisection. The key space partitions into ranges whose chunk digests sum to the write component of $d_n$ by construction. Divergent executors will therefore compare chunk digests and narrow the search. They will replay only the affected range to find the first divergent write, receipt, or gas discrepancy.
 
 The homomorphism makes this practical. Digests update incrementally as writes commit, in any order, and no tree walk is involved.
 
@@ -168,11 +168,11 @@ The homomorphism makes this practical. Digests update incrementally as writes co
 
 BUDs will restore externally verifiable state proofs (the role `eth_getProof` plays on Ethereum). Their cost will be proportional to per-block update volume, not total state size:
 
-- Every state entry will carry an 8-byte last-modified height and a 1-byte serialization version. For each block `n`, the BUD `U_n` is the Merkle root over the lexicographically sorted leaves `(key, newValue, n, prevHeight)` of that block's writes. Validators will attest `U_n` on the same delayed two-thirds voting-power schedule as the divergence digest.
-- A membership proof will be a Merkle path to an attested `U_n`. It will certify that `key` held `value` immediately after block `n`. It will also record when the key previously changed. Two proofs at heights `a < b` whose `b`-leaf records predecessor `a` will prove that the key was unmodified throughout `(a, b)`.
-- SuperBUDs will aggregate BUDs over exponentially growing aligned windows (branching base `e` and maximum level `L_max`, both governance parameters). Provers will then cover long ranges with logarithmically many digests. The guaranteed proof window will be `η = e^L_max` blocks. Archive nodes can serve older claims, but those claims fall outside the protocol guarantee.
-- Touch transactions will rewrite only a key's last-modified metadata. This will give long-untouched keys a fresh proof anchor. Deletions will leave tombstones, which anchor exclusion proofs and are garbage-collected after `η`.
-- At the activation height, a one-time synthetic write log will bootstrap every existing key. The system will reach steady state after `η` blocks. BUD trees deliberately use a classical hash, because the short proof window keeps classical collision resistance sufficient. The trees will also fall under the same [post-quantum migration schedule](#post-quantum-migration) as the rest of the protocol.
+- Every state entry will carry an 8-byte last-modified height and a 1-byte serialization version. For each block $n$, the BUD $U_n$ is the Merkle root over the lexicographically sorted leaves `(key, newValue, n, prevHeight)` of that block's writes. Validators will attest $U_n$ on the same delayed two-thirds voting-power schedule as the divergence digest.
+- A membership proof will be a Merkle path to an attested $U_n$. It will certify that `key` held `value` immediately after block $n$. It will also record when the key previously changed. Two proofs at heights $a < b$ whose $b$-leaf records predecessor $a$ will prove that the key was unmodified throughout $(a, b)$.
+- SuperBUDs will aggregate BUDs over exponentially growing aligned windows (branching base $e$ and maximum level $L_{\max}$, both governance parameters). Provers will then cover long ranges with logarithmically many digests. The guaranteed proof window will be $\eta = e^{L_{\max}}$ blocks. Archive nodes can serve older claims, but those claims fall outside the protocol guarantee.
+- Touch transactions will rewrite only a key's last-modified metadata. This will give long-untouched keys a fresh proof anchor. Deletions will leave tombstones, which anchor exclusion proofs and are garbage-collected after $\eta$.
+- At the activation height, a one-time synthetic write log will bootstrap every existing key. The system will reach steady state after $\eta$ blocks. BUD trees deliberately use a classical hash, because the short proof window keeps classical collision resistance sufficient. The trees will also fall under the same [post-quantum migration schedule](#post-quantum-migration) as the rest of the protocol.
 
 <GigaBudWindow />
 
@@ -253,7 +253,7 @@ Giga is implemented in the open in [sei-protocol/sei-chain](https://github.com/s
 | FlatKV state commitment | Since v6.7, governance runs the migration from memiavl into FlatKV, which commits state with a lattice hash. Sei Mainnet's EVM state moved in October 2026 ([Proposals 126](https://seistream.app/proposals/126) and [127](https://seistream.app/proposals/127)). v6.8 added `migrate_cosmos` for the remaining modules, which has not started. FlatKV has no proof builder |
 | Giga SS Store     | Dedicated EVM state store (`evm-ss-split`) for historical queries that targets ~150k TPS, shipped in v6.6. Opt-in for RPC nodes. See the [Giga storage migration guide](/node/giga-storage-migration) |
 | EVM-only executor | [`giga/evmonly`](https://github.com/sei-protocol/sei-chain/blob/main/giga/evmonly/README.md) executes raw RLP transactions with go-ethereum against an EVM-native state backend, under the Prague rules. Its Block-STM-style OCC reruns a conflicting transaction up to 10 times before it falls back to sequential execution. Autobahn nodes always run it |
-| Autobahn          | Implemented in `sei-tendermint/autobahn` (lanes, PoAs, prepare/commit QCs, timeout certificates). It ships in the binary and runs on `giga-testnet-1`, but stays disabled on Sei Mainnet until network activation. The committee is capped at 100 validators. The implementation uses a stake-weighted availability threshold that corresponds to the whitepaper's `f + 1` model |
+| Autobahn          | Implemented in `sei-tendermint/autobahn` (lanes, PoAs, prepare/commit QCs, timeout certificates). It ships in the binary and runs on `giga-testnet-1`, but stays disabled on Sei Mainnet until network activation. The committee is capped at 100 validators. The implementation uses a stake-weighted availability threshold that corresponds to the whitepaper's $f + 1$ model |
 | Giga app hash     | The [Giga app hash specification](https://github.com/sei-protocol/sei-chain/blob/main/giga/apphash/apphash_spec.md) defines the per-block app hash that Autobahn validators agree on. It is a draft and can change before it reaches Sei Mainnet |
 | Operator surface  | `autobahn-config-file` in `config.toml`, with a committee file generated by `seid tendermint gen-autobahn-config`. The `[giga.storage]`, `[giga.execution]`, and `[giga.rpc]` sections of `app.toml` configure the node. Consensus state persists across restarts to prevent double-signing, and HashVault halts a node before it commits a second app hash for a height |
 | RPC under Autobahn | The EVM-only JSON-RPC proxies `eth_sendRawTransaction` to the validator that owns the sender's shard. `eth_getTransactionCount` with `pending` returns the committed nonce. `eth_subscribe` supports `newHeads` and `logs` over WebSocket. See the [Giga testnet RPC methods](/giga/rpc-methods) |
@@ -269,7 +269,7 @@ For exact keys and defaults, node operators should follow the [node configuratio
 | **Lane**                      | A validator's own append-only, hash-chained sequence of transaction batches                                       |
 | **Car**                       | One batch of transactions in a lane (a lane entry)                                                                |
 | **Proposal**                  | Signed lane entry `⟨pos, batch, parentRef⟩`                                                                       |
-| **PoA (Proof of Availability)** | Certificate that proves proposal data is retrievable. The whitepaper threshold is `f + 1` replicas, and the implementation threshold is stake-weighted |
+| **PoA (Proof of Availability)** | Certificate that proves proposal data is retrievable. The whitepaper threshold is $f + 1$ replicas, and the implementation threshold is stake-weighted |
 | **Tip**                       | The most recent proposal in a lane that holds a PoA                                                               |
 | **Cut**                       | The vector of all lanes' current tips committed by one consensus decision                                         |
 | **Slot**                      | One consensus instance that commits one cut. Slots are pipelined                                                  |
@@ -284,7 +284,7 @@ For exact keys and defaults, node operators should follow the [node configuratio
 | **BUD (Block Update Digest)** | Per-block Merkle root over that block's state updates, and the basis of Giga state proofs                         |
 | **SuperBUD**                  | Aggregated BUD covering an exponentially sized window of blocks                                                   |
 | **Touch transaction**         | Transaction that refreshes a key's last-modified metadata to create a fresh proof anchor                          |
-| **Proof window (η)**          | Number of blocks over which BUD proofs are protocol-guaranteed (`η = e^L_max`, governance-set)                    |
+| **Proof window ($\eta$)**     | Number of blocks over which BUD proofs are protocol-guaranteed ($\eta = e^{L_{\max}}$, governance-set)            |
 | **Merge rule**                | Deterministic function from a committed cut to the executable transaction sequence (tip-priority order plus deduplication) |
 | **Socialised tips**           | Epoch-pooled priority fees distributed by stake × liveness instead of to the carrying proposer                     |
 | **Distribution fee**          | Fee component that prices duplicate submissions made for censorship resistance                                    |
