@@ -30,11 +30,11 @@ export const AgenticWalletFlow = () => {
     },
     {
       title: 'The policy engine checks it',
-      text: 'Spending limits, address allowlists, and network rules run before anything is signed.'
+      text: 'Spending limits, address allowlists, and other guardrails run before anything is signed.'
     },
     {
       title: 'The TEE signs',
-      text: 'The private key stays inside a Trusted Execution Environment (TEE). The signer hands back only the signed transaction.'
+      text: <>In a managed wallet such as Privy, the private key stays inside a Trusted Execution Environment (TEE), and the signer hands back only the signed transaction. With a self-custodial <code>ViemWalletProvider</code>, you hold the key yourself and there is no TEE.</>
     },
     {
       title: "Broadcast to Sei's EVM RPC",
@@ -193,7 +193,7 @@ export const AgenticWalletFlow = () => {
             <g style={shown(step >= 2 && !rejected, 200)}>
               <text x={centerX(2)} y={152} fontSize="9.5" textAnchor="middle" fill={ok}>✓ spending limit</text>
               <text x={centerX(2)} y={167} fontSize="9.5" textAnchor="middle" fill={ok}>✓ allowlist</text>
-              <text x={centerX(2)} y={182} fontSize="9.5" textAnchor="middle" fill={ok}>✓ network</text>
+              <text x={centerX(2)} y={182} fontSize="9.5" textAnchor="middle" fill={ok}>✓ other guardrails</text>
             </g>
             <g style={shown(rejected, 300)}>
               <text x={centerX(2)} y={152} fontSize="9.5" textAnchor="middle" fill={bad}>✕ over the spending limit</text>
