@@ -33,7 +33,7 @@ export const AgenticWalletFlow = () => {
       text: 'Spending limits, address allowlists, and other guardrails run before anything is signed.'
     },
     {
-      title: 'The TEE signs',
+      title: 'The signer signs',
       text: <>In a managed wallet such as Privy, the private key stays inside a Trusted Execution Environment (TEE), and the signer hands back only the signed transaction. With a self-custodial <code>ViemWalletProvider</code>, you hold the key yourself and there is no TEE.</>
     },
     {
@@ -51,7 +51,7 @@ export const AgenticWalletFlow = () => {
     { label: 'LLM / agent', sub: 'decides what to do' },
     { label: 'Wallet SDK', sub: 'builds the transaction' },
     { label: 'Policy engine', sub: 'checks the rules' },
-    { label: 'TEE signer', sub: 'holds the key' },
+    { label: 'Signer', sub: 'holds the key' },
     { label: 'Sei EVM RPC', sub: 'broadcasts it' }
   ];
   const stageX = (i) => 30 + i * 172;
@@ -164,7 +164,7 @@ export const AgenticWalletFlow = () => {
     <div ref={rootRef} className="not-prose w-full my-5">
       <div className="rounded-xl border p-4 text-neutral-800 dark:text-neutral-200" style={{ borderColor: hairline, backgroundColor: 'rgba(128, 128, 128, 0.05)' }}>
         <div className="overflow-x-auto">
-          <svg viewBox="0 0 880 232" role="img" aria-label="An agentic wallet flow: the LLM agent decides, the wallet SDK builds the transaction, the policy engine checks it, the TEE signer signs it, and Sei's EVM RPC broadcasts it. A request over the spending limit stops at the policy engine" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
+          <svg viewBox="0 0 880 232" role="img" aria-label="An agentic wallet flow: the LLM agent decides, the wallet SDK builds the transaction, the policy engine checks it, the signer signs it, and Sei's EVM RPC broadcasts it. A request over the spending limit stops at the policy engine" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
             <defs>
               <marker id="awf-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                 <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
@@ -205,11 +205,11 @@ export const AgenticWalletFlow = () => {
             </g>
 
             <g style={shown(step >= 3 && !rejected, 200)}>
-              <g transform={`translate(${centerX(3) - 46} 147)`}>
+              <g transform={`translate(${centerX(3) - 62} 147)`}>
                 <path d="M 2 0 v -3 a 4 4 0 0 1 8 0 v 3" fill="none" stroke={gold} strokeWidth="1.3" />
                 <rect x={0} y={0} width={12} height={9} rx={2} fill={gold} fillOpacity="0.5" stroke={gold} strokeWidth="1" />
               </g>
-              <text x={centerX(3) + 8} y={155} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">key stays inside</text>
+              <text x={centerX(3) - 44} y={155} fontSize="9.5" fill={ink} fillOpacity="0.75">key stays with the signer</text>
             </g>
             <text x={centerX(4)} y={152} fontSize="9.5" textAnchor="middle" fill={ok} style={shown(step === 4, 300)}>✓ submitted</text>
 
