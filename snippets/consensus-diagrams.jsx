@@ -274,7 +274,7 @@ export const TwinTurboPipeline = () => {
           ))}
         </div>
       </div>
-      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">The overlap, not a timing chart. Sei keeps Tendermint's voting rounds, but it prepares a block's transactions early and executes them while validators vote, so the state is ready to commit when consensus is reached.</div>
+      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">Box widths show order and overlap, not duration.</div>
     </div>
   );
 };

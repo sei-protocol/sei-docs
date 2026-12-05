@@ -252,7 +252,6 @@ export const X402PaymentFlow = () => {
           ))}
         </div>
       </div>
-      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">One paid request with the exact scheme, following the Express example on this page. The facilitator is optional: a resource server can also run its own or settle payments directly.</div>
     </div>
   );
 };

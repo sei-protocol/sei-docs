@@ -278,7 +278,7 @@ export const StateSyncFlow = () => {
           ))}
         </div>
       </div>
-      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">Heights are schematic. The script on this page picks the trust height, and the snapshot height depends on which snapshots your peers serve.</div>
+      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">Heights are schematic. The snapshot height depends on which snapshots your peers serve.</div>
     </div>
   );
 };

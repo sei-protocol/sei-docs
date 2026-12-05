@@ -22,7 +22,7 @@ export const BlockTagsComparison = () => {
   const hairline = 'rgba(128, 128, 128, 0.25)';
   const ethBlocks = [150, 210, 310, 370, 430, 530, 590, 650];
   const ethLinks = [[150, 210], [310, 370], [370, 430], [530, 590], [590, 650]];
-  const seiBlocks = [150, 210, 270, 330, 390, 450];
+  const seiBlocks = [170, 230, 290, 350, 410, 470, 530, 590, 650];
   const blockW = 50;
   const ethY = 70;
   const seiY = 200;
@@ -32,9 +32,9 @@ export const BlockTagsComparison = () => {
     { label: 'finalized', x: 210, at: 2 }
   ];
   const seiTags = [
-    { label: 'latest', cx: 385 },
-    { label: 'safe', cx: 475 },
-    { label: 'finalized', cx: 565 }
+    { label: 'latest', cx: 585 },
+    { label: 'safe', cx: 675 },
+    { label: 'finalized', cx: 765 }
   ];
 
   const steps = [
@@ -53,10 +53,6 @@ export const BlockTagsComparison = () => {
     {
       title: 'Sei: one block for all three',
       text: <>Every committed block on Sei is final immediately, so <code>latest</code>, <code>safe</code>, and <code>finalized</code> all resolve to the same block.</>
-    },
-    {
-      title: 'One confirmation is enough',
-      text: <><code>waitForTransactionReceipt</code> resolves as soon as the transaction is included in a block, and that receipt is already final. One confirmation is sufficient.</>
     }
   ];
   const last = steps.length - 1;
@@ -164,7 +160,7 @@ export const BlockTagsComparison = () => {
     <div ref={rootRef} className="not-prose w-full my-5">
       <div className="rounded-xl border p-4 text-neutral-800 dark:text-neutral-200" style={{ borderColor: hairline, backgroundColor: 'rgba(128, 128, 128, 0.05)' }}>
         <div className="overflow-x-auto">
-          <svg viewBox="0 0 880 250" role="img" aria-label="On Ethereum, latest, safe, and finalized point to different blocks, and finalized trails latest by about 13 minutes. On Sei, all three tags resolve to the same committed block, and the first receipt is final" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
+          <svg viewBox="0 0 880 250" role="img" aria-label="On Ethereum, latest, safe, and finalized point to different blocks, and finalized trails latest by about 13 minutes. On Sei, all three tags resolve to the same committed block" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
             <defs>
               <marker id="btc-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                 <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
@@ -213,21 +209,15 @@ export const BlockTagsComparison = () => {
               {seiBlocks.map((x, i) => (
                 <rect key={'sb' + x} x={x} y={seiY} width={blockW} height={28} rx={5} fill={i === seiBlocks.length - 1 ? ok : ink} fillOpacity={i === seiBlocks.length - 1 ? 0.14 : 0.05} stroke={i === seiBlocks.length - 1 ? ok : ink} strokeOpacity={i === seiBlocks.length - 1 ? 1 : 0.4} />
               ))}
-              <text x={475} y={seiY + 44} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.65">committed, so final</text>
+              <text x={675} y={seiY + 44} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.65">committed, so final</text>
+              <text x={720} y={seiY + 18} fontSize="9.5" fill={ink} fillOpacity="0.55">newest</text>
             </g>
             {seiTags.map((t, i) => (
               <g key={'st' + t.label} style={drop(step >= 3, 350 + i * 150)}>
                 {pill(t.label, t.cx, 166, ok)}
-                <line x1={t.cx} y1={185} x2={475 + (t.cx - 475) * 0.15} y2={seiY - 3} stroke={ok} strokeWidth="1.2" markerEnd="url(#btc-c)" />
+                <line x1={t.cx} y1={185} x2={675 + (t.cx - 675) * 0.15} y2={seiY - 3} stroke={ok} strokeWidth="1.2" markerEnd="url(#btc-c)" />
               </g>
             ))}
-
-            <g style={drop(step >= 4, 200)}>
-              <line x1={504} y1={seiY + 14} x2={610} y2={seiY + 14} stroke={accent} strokeWidth="1.3" markerEnd="url(#btc-b)" data-sei-flow={playing && step === 4 ? 'on' : undefined} />
-              <rect x={614} y={seiY - 6} width={226} height={40} rx={8} fill={accent} fillOpacity="0.1" stroke={accent} strokeWidth="1.2" />
-              <text x={727} y={seiY + 11} fontSize="10.5" fontWeight="600" textAnchor="middle" fill={ink}>receipt</text>
-              <text x={727} y={seiY + 26} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.7">final at 1 confirmation</text>
-            </g>
           </svg>
         </div>
 
@@ -272,7 +262,7 @@ export const BlockTagsComparison = () => {
           ))}
         </div>
       </div>
-      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">The gaps in the Ethereum chain stand for blocks left out. On Ethereum the tags point to different blocks. On Sei, a committed block has no reorg risk, so the distinction does not exist.</div>
+      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">The gaps in the Ethereum chain stand for blocks left out.</div>
     </div>
   );
 };
@@ -305,7 +295,7 @@ export const PendingStateComparison = () => {
     },
     {
       title: 'No pending window',
-      text: 'No node runs ahead of the others, so Sei has no window in which a pending state exists. Read committed blocks instead of pending state.'
+      text: 'No node runs ahead of the others, so Sei has no window in which a pending state exists.'
     }
   ];
   const last = steps.length - 1;
@@ -501,7 +491,6 @@ export const PendingStateComparison = () => {
           ))}
         </div>
       </div>
-      <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">The order of execution and broadcast is what creates or removes a pending window. Ethereum's proposer runs ahead of the network. Sei's nodes execute together after acceptance, so there is no pending state to read.</div>
     </div>
   );
 };
