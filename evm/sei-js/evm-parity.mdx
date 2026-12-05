@@ -24,12 +24,14 @@ This matrix scores common EVM developer workflows on Sei once for each of three 
 
 Covered and Verified cells count toward the score. Network-limited and Not core cells are left out of it.
 
+{/* Recount this table whenever a cell in the sections below changes status. */}
+
 | Library | Covered | Partial | Planned | Score |
 | --- | --- | --- | --- | --- |
-| viem | 21 | 2 | 1 | 21 of 24 |
+| viem | 20 | 3 | 1 | 20 of 24 |
 | wagmi | 12 | 1 | 10 | 12 of 23 |
-| ethers | 21 | 2 | 1 | 21 of 24 |
-| **All libraries** | **54** | **5** | **12** | **54 of 71 (76%)** |
+| ethers | 20 | 3 | 1 | 20 of 24 |
+| **All libraries** | **52** | **7** | **12** | **52 of 71 (73%)** |
 
 No workflow is Verified yet. The [EVM parity plan](/evm/sei-js/evm-parity-plan) sets the target at 95% of scored cells. Most of the remaining gaps are missing wagmi examples. For the full list, see [Gaps that sei-js owns](#gaps-that-sei-js-owns).
 
@@ -89,19 +91,21 @@ No page shows how to sign a transaction in the client and then send it with `eth
 
 ## Sei extensions
 
-These workflows are specific to Sei, so standard libraries cannot cover them on their own. `@sei-js/precompiles` exports the ABIs and addresses that they need.
+These workflows are specific to Sei, so standard libraries cannot cover them on their own. They rely on the precompile ABIs and addresses in `@sei-js/precompiles`.
 
 | Workflow | viem | wagmi | ethers | Evidence |
 | --- | --- | --- | --- | --- |
-| Sei precompiles | Covered | Partial | Covered | [Precompile example usage](/evm/precompiles/example-usage), [Scaffold Sei](/evm/sei-js/create-sei) |
-| Pointer contracts | Covered | Planned | Covered | [Pointer contracts](/evm/evm-parity/examples/pointer-contracts) |
+| Sei precompiles | Partial | Partial | Partial | [Precompile example usage](/evm/precompiles/example-usage), [Scaffold Sei](/evm/sei-js/create-sei) |
+| Existing pointer contracts | Covered | Planned | Covered | [Pointer contracts](/evm/evm-parity/examples/pointer-contracts) |
 | Address association (`0x` and `sei1` addresses) | Covered | Planned | Covered | [Accounts](/learn/accounts) (viem), [Address precompile](/evm/precompiles/cosmwasm-precompiles/addr) (ethers) |
 
-The Scaffold Sei `precompiles` extension reads the Bank precompile in a wagmi app, but no page shows a precompile write with wagmi. In sei-js CI, a test compares the exported ABIs with the precompile ABIs in `sei-chain` v6.6.1.
+`@sei-js/precompiles` does not export every precompile that Sei runs, or every method on the precompiles that it does export. [Precompile example usage](/evm/precompiles/example-usage) lists the missing ABIs and where to get them. Because the package's ABIs are incomplete, all three precompile cells are Partial. A [test in sei-js CI](https://github.com/sei-protocol/sei-js/blob/main/packages/precompiles/src/__tests__/v66AbiParity.spec.ts) compares the exported ABIs with a snapshot of the `sei-chain` ABIs, but it does not call the precompiles on a node.
+
+The Scaffold Sei `precompiles` extension reads the Bank precompile (`0x0000000000000000000000000000000000001001`) in a wagmi app, but no page shows a precompile write with wagmi.
 
 ## Gaps that sei-js owns
 
-Each gap below is a Partial or Planned cell. When a gap is closed, its cell moves to Covered.
+Each gap below keeps at least one cell at Partial or Planned. A cell moves to Covered when all of its gaps are closed.
 
 | Gap | Libraries | Next step |
 | --- | --- | --- |
@@ -113,8 +117,9 @@ Each gap below is a Partial or Planned cell. When a gap is closed, its cell move
 | Simulation and gas estimation | wagmi | Add `useSimulateContract` and `useEstimateGas` examples. |
 | Message and typed-data signing | wagmi | Add `useSignMessage` and `useSignTypedData` examples. |
 | Transaction signing without sending | viem, ethers | Show how to sign with a local account, then send with `eth_sendRawTransaction`. |
-| Sei precompiles | wagmi | Add `useReadContract` and `useWriteContract` examples that use the `@sei-js/precompiles` ABIs. |
-| ERC-721, ERC-1155, pointer contracts, and address association | wagmi | Add wagmi versions of these examples. |
+| Precompile ABIs | viem, wagmi, ethers | Export the precompiles and methods that are missing from `@sei-js/precompiles`. |
+| Precompile examples | wagmi | Add `useReadContract` and `useWriteContract` examples that use the `@sei-js/precompiles` ABIs. |
+| ERC-721, ERC-1155, existing pointer contracts, and address association | wagmi | Add wagmi versions of these examples. |
 
 ## Network differences
 
@@ -123,11 +128,12 @@ These differences come from the Sei network, not from sei-js. The workflows abov
 | Affects | Sei behavior | Details |
 | --- | --- | --- |
 | Blocks and block tags | `latest`, `safe`, and `finalized` refer to the same block, because Sei has instant finality. | [Finality and block tags](/evm/evm-parity/finality) |
-| Past logs and events | Public endpoints accept at most 2,000 blocks in one `eth_getLogs` request. A query that matches more than 10,000 logs fails instead of returning partial results. | [EVM compatibility](/evm/evm-parity/evm-compatibility#logs-filters-and-subscriptions) |
-| Live blocks and events | Sei supports only the `newHeads` and `logs` subscriptions. The public WebSocket endpoints do not serve `eth_getLogs`. | [WebSocket connections](/evm/evm-parity/websocket) |
+| Past logs and events | Public endpoints accept at most 2,000 blocks in one `eth_getLogs` request. A query that matches more than 10,000 logs or about 64 MiB of log data fails instead of returning partial results. Ranges over 100 blocks are rate-limited. A query that the node refuses as busy or rate-limited fails with JSON-RPC error `-32005`. Retry it after a short delay. | [EVM compatibility](/evm/evm-parity/evm-compatibility#logs-filters-and-subscriptions) |
+| Live blocks and events | Sei supports only the `newHeads` and `logs` subscriptions. A `logs` subscription delivers matching logs in batches, every 5 seconds. The public WebSocket endpoints do not serve `eth_getLogs`. | [WebSocket connections](/evm/evm-parity/websocket) |
 | Simulation and gas estimation | Governance sets the minimum gas price and can change the SSTORE cost. Sei does not burn the base fee. | [Gas and fees](/evm/evm-parity/gas-and-fees) |
 | Message and typed-data signing | The wallet signs, so support depends on the connected wallet. | [Signing](/evm/evm-parity/signing) |
 | Transaction signing | `eth_signTransaction` needs a key that the node holds, so it fails on public RPC endpoints. Sign in the client instead. | [JSON-RPC reference](/evm/reference) |
+| Existing pointer contracts | Since v6.8.0, you can't create pointers. Pointers that already exist keep working. | [Pointer contracts](/evm/evm-parity/examples/pointer-contracts) |
 
 ### Workflows outside the score
 
@@ -137,7 +143,7 @@ These workflows have the same status for viem, wagmi, and ethers.
 | --- | --- | --- |
 | Storage proofs (`eth_getProof`) | Network-limited | Not supported since v6.7.0. Every call returns JSON-RPC error `-32000`. [See Proof verification.](/evm/evm-parity/evm-compatibility#proof-verification) |
 | Blob transactions (EIP-4844) | Network-limited | Sei runs Pectra without blob transactions. [See Transaction types.](/evm/evm-parity/transaction-types) |
-| Pending transactions and the pending block | Network-limited | The `pending` block tag returns the latest block. Sei does not support pending-transaction filters or subscriptions. [See Pending state.](/evm/evm-parity/evm-compatibility#pending-state) |
+| Pending transactions and the pending block | Network-limited | `eth_getBlockByNumber("pending")` returns the latest committed block. Sei does not support pending-transaction filters or subscriptions. `eth_getTransactionCount` with `pending` still counts the sender's transactions in the mempool. [See Pending state.](/evm/evm-parity/evm-compatibility#pending-state) |
 | ENS names | Not core | Sei does not run Ethereum Mainnet ENS. [See Name services.](/evm/evm-parity/evm-compatibility#name-services) |
 
 ## Report a gap
