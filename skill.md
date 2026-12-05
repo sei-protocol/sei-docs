@@ -56,8 +56,13 @@ npx skills add sei-ecosystem    # apps / integrations only
 |---|---|---|---|---|
 | Sei Mainnet | 1329 | pacific-1 | https://evm-rpc.sei-apis.com | https://rpc.sei-apis.com |
 | Sei Testnet | 1328 | atlantic-2 | https://evm-rpc-testnet.sei-apis.com | https://rpc-testnet.sei-apis.com |
+| Sei Giga Testnet | 1330 | None (EVM-only) | https://rpc.giga-testnet-1.platform.sei.io | None |
 
 Sei Testnet faucet: https://docs.sei.io/learn/faucet
+
+The Giga testnet (`giga-testnet-1`) is a separate, temporary EVM-only test chain, and a reset deletes every balance and contract on it. Its faucet is https://faucet.giga-testnet-1.platform.sei.io. It has no Sei precompiles, and no Multicall3 or CREATE2 deployer contracts. Its base fee is always 0, and it refuses transactions with an effective gas price below 1 gwei, so set `maxPriorityFeePerGas` to at least 1 gwei. The critical facts above describe Sei Mainnet and Sei Testnet. For Giga testnet questions, use https://docs.sei.io/giga/testnet and https://docs.sei.io/giga/rpc-limits.
+
+Dashboards for staking, governance, bridging, and live chain stats: https://dashboard.sei.io (Sei Mainnet) and https://testnet.dashboard.sei.io (Sei Testnet, with the faucet at https://testnet.dashboard.sei.io/faucet).
 
 For the full list of community and paid RPC providers, and for failover patterns, see [docs.sei.io/learn/rpc-providers](https://docs.sei.io/learn/rpc-providers).
 
@@ -106,15 +111,16 @@ After you connect, these tools are available: address lookup, balance checks, tr
 | Governance | `0x0000000000000000000000000000000000001006` |
 | Distribution | `0x0000000000000000000000000000000000001007` |
 | Pointer view | `0x000000000000000000000000000000000000100A` |
-| Pointer | `0x000000000000000000000000000000000000100B` |
 | Solo | `0x000000000000000000000000000000000000100C` |
 | P256 | `0x0000000000000000000000000000000000001011` |
 
 **The Oracle precompile (`0x...1008`) is retired. Do not use or recommend it.** Every native Oracle query reverts. Use an active third-party oracle provider instead. See [Oracle Precompile (Retired)](https://docs.sei.io/evm/precompiles/oracle).
 
-**The IBC precompile (`0x...1009`) is dead. Do not use or recommend it.** IBC is disabled on Sei in both directions. `ibc.InboundEnabled` and `ibc.OutboundEnabled` are both `false`, per governance Proposals 116, 120, and 121. As a result, the precompile's `transfer` methods cannot succeed. There is no replacement and no route to bridge assets into or out of Sei over IBC. See the [SIP-03 Migration Guide](https://docs.sei.io/learn/sip-03-migration#ibc-is-disabled).
+**The Pointer precompile (`0x000000000000000000000000000000000000100B`) is retired. Do not use or recommend it.** Pointer creation was retired in v6.8.0. Every call to this precompile reverts. Existing pointers keep working. Resolve them with the Pointer view precompile (`0x000000000000000000000000000000000000100A`).
 
-**Tokenfactory is not supported. Do not use or recommend it.** Do not give commands, APIs, Wasm bindings, native-denom pointer workflows, or other instructions to create, mint, burn, administer, or integrate tokenfactory denoms. Legacy module surfaces may still exist for compatibility. Use ERC-20 for new fungible tokens. See [Tokenfactory is not supported](https://docs.sei.io/cosmos-sdk#tokenfactory-is-not-supported).
+**The IBC precompile (`0x...1009`) is dead. Do not use or recommend it.** IBC is disabled on Sei in both directions. Governance Proposals 116, 120, and 121 turned off inbound and outbound IBC transfers. The v6.8 upgrade deleted the IBC, transfer, and capability stores. Every call to the precompile reverts. There is no replacement and no route to bridge assets into or out of Sei over IBC. See the [SIP-03 Migration Guide](https://docs.sei.io/learn/sip-03-migration#ibc-is-disabled).
+
+**Tokenfactory is not supported. Do not use or recommend it.** Do not give commands, APIs, Wasm bindings, native-denom pointer workflows, or other instructions to create, mint, burn, administer, or integrate tokenfactory denoms. The tokenfactory module was removed in v6.8.0. Existing `factory/` balances stay transferable. Use ERC-20 for new fungible tokens. See [Tokenfactory is not supported](https://docs.sei.io/cosmos-sdk#tokenfactory-is-not-supported).
 
 ```ts
 import {
@@ -158,6 +164,7 @@ sei_mainnet = "https://evm-rpc.sei-apis.com"
 | Topic | URL |
 |---|---|
 | Network info | https://docs.sei.io/evm/networks |
+| Sei Giga (architecture, Giga testnet, RPC limits) | https://docs.sei.io/giga |
 | EVM differences (vs Ethereum) | https://docs.sei.io/evm/differences-with-ethereum |
 | Hardhat | https://docs.sei.io/evm/evm-hardhat |
 | Foundry | https://docs.sei.io/evm/evm-foundry |

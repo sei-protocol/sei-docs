@@ -43,6 +43,7 @@ const SEI_LLMS_CONFIG = {
 		'Cosmos chain IDs (seid --chain-id): Sei Mainnet pacific-1, Sei Testnet atlantic-2',
 		'RPC (mainnet): https://evm-rpc.sei-apis.com',
 		'RPC (testnet): https://evm-rpc-testnet.sei-apis.com',
+		'Giga testnet (giga-testnet-1, a separate, temporary EVM-only test chain): EVM chain ID 1330, RPC https://rpc.giga-testnet-1.platform.sei.io, faucet https://faucet.giga-testnet-1.platform.sei.io. See /giga/testnet',
 		'Native token: SEI (gas, staking, governance)',
 		'USDC (mainnet): 0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392 (6 decimals)',
 		'USDC (testnet): 0x4fCF1784B31630811181f670Aea7A7bEF803eaED (6 decimals)',
@@ -115,9 +116,14 @@ const SEI_LLMS_CONFIG = {
 			description: 'Announcements and technical deep dives'
 		},
 		{
-			title: 'Dashboard',
+			title: 'Sei Dashboard',
 			url: 'https://dashboard.sei.io',
-			description: 'Transfer, bridge, and stake on Sei'
+			description: 'Stake, vote on governance proposals, bridge, and transfer on Sei Mainnet, with live chain stats'
+		},
+		{
+			title: 'Sei Testnet Dashboard',
+			url: 'https://testnet.dashboard.sei.io',
+			description: 'Faucet, staking, and governance on Sei Testnet'
 		}
 	]
 };
@@ -135,9 +141,19 @@ const LLMS_SECTION_ORDER = [
 		match: (p) => p.startsWith('/learn'),
 		overview: [
 			"Sei is a parallelized EVM Layer 1 blockchain. Performance comes from Twin Turbo Consensus (optimistic block processing), parallel EVM execution (concurrent transactions on independent state), and SeiDB (high-throughput storage). Sei has full Ethereum tooling compatibility. Deploy standard Solidity contracts with no modifications.",
-			"Sei Giga, the next major upgrade, is designed to be the first Multi-Proposer EVM Layer 1, with Autobahn consensus and a custom EVM execution engine. An internal devnet sustained more than 5 gigagas/s. The separate roadmap target for the Autobahn public testnet is 200K TPS. For developers, Sei Giga's parallel engine will reward contracts with user-scoped state (mapping per address) over shared global state.",
 			'Sei Mainnet: EVM chain ID 1329. Sei Testnet: EVM chain ID 1328.',
 			'SIP-03 migration: IBC is disabled on Sei in both directions as of Proposal 121 (2026-07-31). IBC assets already on Sei can no longer be bridged out or redeemed on their origin chain. The balances remain transferable within Sei.'
+		].join('\n\n')
+	},
+	{
+		name: 'Sei Giga',
+		match: (p) => p === '/giga' || p.startsWith('/giga/'),
+		overview: [
+			"Sei Giga, the next major upgrade, is designed to be the first Multi-Proposer EVM Layer 1, with Autobahn consensus and a custom EVM execution engine. An internal devnet sustained more than 5 gigagas/s. For developers, Sei Giga's parallel engine will reward contracts with user-scoped state (mapping per address) over shared global state.",
+			'Giga ships in stages. On Sei Mainnet, the Giga executor has been the default execution path since v6.6, and EVM state moved into the FlatKV store in October 2026. Autobahn consensus is not active on Sei Mainnet. It runs only on the Giga testnet.',
+			'The Giga testnet, giga-testnet-1, is a separate, temporary EVM-only test chain: EVM chain ID 1330 (0x532), RPC https://rpc.giga-testnet-1.platform.sei.io, WebSocket wss://rpc.giga-testnet-1.platform.sei.io, and faucet https://faucet.giga-testnet-1.platform.sei.io (100 SEI per claim). It is not Sei Testnet. A reset deletes every balance and contract. Its RPC serves only EVM JSON-RPC, with no Cosmos endpoints and no sei_* methods. It has no Sei precompiles, and no Multicall3 or CREATE2 deployer contracts. Compile contracts for the Prague EVM.',
+			'Giga testnet transactions and blocks: the base fee is always 0, and the node refuses an effective gas price below 1 gwei, so maxPriorityFeePerGas must be at least 1 gwei. It refuses unprotected (pre-EIP-155) and blob transactions. logsBloom is zero in every block, and eth_getBlockByNumber("earliest") returns null.',
+			'Giga testnet RPC limits: 100 requests per batch, 5 MiB per request body, no gzip request bodies, eth_getLogs ranges of at most 2,000 blocks and 10,000 logs, and eth_call and eth_estimateGas capped at 10,000,000 gas while a transaction can declare up to 50,000,000. WebSocket subscriptions support newHeads and logs only. The RPC keeps a rolling window of about 4.32 million blocks of history. eth_syncing is not supported, and net_peerCount and eth_getRawTransactionByHash do not exist. eth_getTransactionCount with the pending tag returns the committed nonce, so track nonces in the client. See /giga/rpc-limits and /giga/rpc-methods.'
 		].join('\n\n')
 	},
 	{
@@ -172,7 +188,7 @@ const LLMS_SECTION_ORDER = [
 		name: 'Node Operations',
 		match: (p) => p.startsWith('/node'),
 		overview:
-			'Sei supports full nodes (recent state, consensus relay), archive nodes (complete historical state), and validator nodes (block production and consensus). State sync lets new nodes bootstrap quickly: they fetch a recent state snapshot instead of replaying all historical blocks. The Sei Giga storage migration moves nodes to a new format optimized for the upcoming throughput targets.'
+			'Sei supports full nodes (recent state, consensus relay), archive nodes (complete historical state), and validator nodes (block production and consensus). State sync lets new nodes bootstrap quickly: they fetch a recent state snapshot instead of replaying all historical blocks. Sei Mainnet moved its EVM state into the Giga FlatKV store in October 2026, and the optional Giga SS Store gives RPC nodes a dedicated EVM state store.'
 	}
 ];
 

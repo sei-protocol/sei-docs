@@ -66,9 +66,10 @@ timedatectl
 You need Go only if you build `seid` from source. The prebuilt binary and Docker
 install paths in the next step do not require it.
 
-Current `seid` releases require Go 1.25.6 or later. For the exact requirement, check the
+Current `seid` releases require Go 1.27.3 or later. For the exact requirement, check the
 `go.mod` at the release tag that you check out (for example,
-[`v6.6.1`](https://github.com/sei-protocol/sei-chain/blob/v6.6.1/go.mod)).
+[`v6.8.0`](https://github.com/sei-protocol/sei-chain/blob/v6.8.0/go.mod)). Releases up
+to v6.7 do not build with Go 1.27. Build them with Go 1.25.6.
 
 ###### Installation steps
 
@@ -79,8 +80,8 @@ which -a go
 go version
 
 # Bumping Go? Change these two lines only
-GO_TARBALL=go1.25.6.linux-amd64.tar.gz
-GO_SHA256=f022b6aad78e362bcba9b0b94d09ad58c5a70c6ba3b7582905fababf5fe0181a
+GO_TARBALL=go1.27.3.linux-amd64.tar.gz
+GO_SHA256=65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40
 
 curl -fLO https://go.dev/dl/${GO_TARBALL}
 
@@ -117,12 +118,15 @@ For the current recommended version, see the Network Versions table above.
 
 <Tabs>
   <Tab title="Prebuilt binary (recommended)">
-    Each release attaches a statically linked `seid` build for `linux/amd64` with no
-    runtime dependencies. You do not need to install a Go toolchain or shared libraries.
+    Releases attach a statically linked `seid` build for `linux/amd64`, and from v6.7.0
+    also for `linux/arm64`. These builds have no runtime dependencies, so you do not need
+    a Go toolchain or shared libraries.
 
     ```bash
-    VERSION=<version-tag>  # e.g. v6.6.1 — see the Network Versions table above
-    FILE=sei-chain_${VERSION#v}_linux_x86_64.tar.gz  # asset filenames omit the leading v
+    VERSION=<version-tag>  # e.g. v6.8.0 — see the Network Versions table above
+    # Pick the asset for your architecture (asset filenames omit the leading v):
+    FILE=sei-chain_${VERSION#v}_linux_x86_64.tar.gz   # linux/amd64
+    # FILE=sei-chain_${VERSION#v}_linux_arm64.tar.gz  # linux/arm64
 
     curl -fLO https://github.com/sei-protocol/sei-chain/releases/download/${VERSION}/${FILE}
     curl -fLO https://github.com/sei-protocol/sei-chain/releases/download/${VERSION}/checksums.txt
@@ -137,10 +141,10 @@ For the current recommended version, see the Network Versions table above.
     ```
 
     <Info>
-      Prebuilt binaries are attached from `v6.6.1` onward. For earlier versions,
-      build from source or use Docker. Prebuilt binaries are `linux/amd64` only and do not
-      include hardware Ledger support. On other architectures, or if you sign with a Ledger
-      device, build from source or use Docker.
+      Prebuilt binaries are attached from `v6.6.1` onward, and `linux/arm64` builds from
+      `v6.7.0` onward. For earlier versions, build from source or use Docker. Prebuilt
+      binaries do not include hardware Ledger support. If you sign with a Ledger device,
+      build from source or use Docker. For other architectures, build from source.
     </Info>
 
     <Note>
@@ -184,14 +188,16 @@ For the current recommended version, see the Network Versions table above.
     Official Docker images are available in the GitHub Container Registry.
 
     ```bash
-    # Pull the latest version
-    docker pull ghcr.io/sei-protocol/sei:latest
-
-    # Or pull a specific version (recommended)
-    docker pull ghcr.io/sei-protocol/sei:v6.3.1
+    # Pull a release by its tag. The registry publishes no `latest` tag.
+    docker pull ghcr.io/sei-protocol/sei:v6.8.0
     ```
 
     Available architectures: linux/amd64 and linux/arm64.
+
+    Since v6.8.0, the image also includes the `seidb` tool at `/usr/bin/seidb`. The
+    image entrypoint is `seid`, so run `seidb` with
+    `docker run --rm --entrypoint seidb ghcr.io/sei-protocol/sei:v6.8.0 --help`, or with
+    `docker exec <container> seidb` in a running container.
 
     <Warning>
       **Never** use the testing-only image variants in production. Sei's continuous integration (CI) pipelines publish these variants to an internal registry. They are not available on `ghcr.io`. The variants are compiled with special Go build tags:
@@ -320,8 +326,9 @@ cache-size = 10000
 # Do not remove invalid transactions from the cache
 keep-invalid-txs-in-cache = true
 
-# Maximum size of a single transaction
-max-tx-bytes = 2048576
+# Unused: admission and gossip use the fixed 1 MiB (1048576-byte) protocol limit.
+# Any other value logs a warning at startup.
+max-tx-bytes = 1048576
 
 # Maximum size of a batch of transactions to send to a peer
 max-batch-bytes = 0

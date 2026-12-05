@@ -103,6 +103,17 @@ scrape_configs:
       - targets: ['node2_ip:port']
 ```
 
+<Note>
+Since v6.8.0, the node does not emit the legacy Cosmos SDK telemetry series that have OpenTelemetry replacements. Update dashboards and alerts that use them.
+
+Since v6.8.0, a freshly generated `app.toml` also sets `prometheus-retention-time = 0` under `[telemetry]` (v6.7 wrote `60`). With `0`, the node does not create the Cosmos SDK telemetry Prometheus sink, so it does not export the few remaining telemetry series. `GET /metrics?format=prometheus` on the REST API server (port `1317`) returns HTTP 400 with `failed to gather metrics: prometheus metrics are not enabled`. The `[instrumentation]` Prometheus listener still serves the Tendermint metrics and the OpenTelemetry metrics on this page. An existing `app.toml` keeps its value. To turn the sink on, set a positive retention in seconds:
+
+```toml
+[telemetry]
+prometheus-retention-time = 60
+```
+</Note>
+
 ### Grafana integration
 
 Install and configure Grafana:
@@ -373,7 +384,6 @@ sudo ufw default deny incoming
 sudo ufw default allow outgoing
 sudo ufw allow 26656/tcp comment 'Sei P2P'
 sudo ufw allow 26657/tcp comment 'Sei RPC'
-sudo ufw allow 9090/tcp comment 'Sei gRPC'
 sudo ufw enable
 ```
 
@@ -396,6 +406,93 @@ http {
 ```
 
 </Accordion>
+
+## Built-in RPC limits
+
+`seid` limits how much work RPC clients can request from a node. Configure these limits in `app.toml` and `config.toml`.
+
+### Per-IP rate limiting
+
+Since v6.8.0, `seid` rate-limits each client IP by default on EVM JSON-RPC over HTTP (port `8545`) and on CometBFT RPC (port `26657`). A freshly generated configuration sets these values:
+
+| File | Section | Keys and defaults |
+| --- | --- | --- |
+| `app.toml` | `[evm]` | `rate_limiting_enabled = true`, `ip_rate_limit_rps = 200`, `ip_rate_limit_burst = 200`, `batch_request_limit = 100` |
+| `config.toml` | `[rpc]` | `rate-limiting-enabled = true`, `ip-rate-limit-rps = 200`, `ip-rate-limit-burst = 400` |
+
+Configuration files from v6.6 or earlier that omit these keys get the same defaults. Configuration files written by v6.7 explicitly set `rate_limiting_enabled = false`, `rate-limiting-enabled = false`, and `batch_request_limit = 1000`. Those files keep their values until you change them.
+
+A client that exceeds its budget gets HTTP `429` with `too many requests`. The EVM plane counts these rejections in `evmrpc_requests_rejected_total` with `reason="rate_limited"`. Both planes also count them in `rpc_rate_limit_rejected_total`, labeled by `plane` (`evm` or `cometbft`) and `method_namespace`. The limiter does not charge messages on an open EVM WebSocket or CometBFT `/websocket` connection.
+
+<Warning>
+If your node sits behind a load balancer or reverse proxy and rate limiting is on, set `trusted_proxy_cidrs` under `[evm]` in `app.toml` and `trusted-proxy-cidrs` under `[rpc]` in `config.toml` to your proxy CIDRs. Otherwise the node charges all traffic to the proxy's IP.
+</Warning>
+
+The limiter charges one token per batch element, so the burst must cover a full batch:
+
+- If `app.toml` has no `rate_limiting_enabled` key and `ip_rate_limit_burst` is below `batch_request_limit`, the node raises the burst to the batch limit and logs a warning.
+- If you set `rate_limiting_enabled = true` explicitly, a burst below `batch_request_limit` fails startup.
+- On CometBFT RPC, `ip-rate-limit-burst` must be at least `10` while rate limiting is on.
+
+`batch_request_limit` caps EVM JSON-RPC batches over HTTP and WebSocket whether or not rate limiting is on. The node answers a larger batch with a single `-32600` error (`batch too large`).
+
+The body of a `429` response depends on the plane:
+
+- On EVM JSON-RPC, the body is plain text: `too many requests`.
+- On CometBFT RPC, a rate-limited batch `POST /` gets a JSON array with one error object per non-notification request. Each object carries the request's `id`, code `-32603`, and `data` set to `too many requests`.
+- On CometBFT RPC, a batch of only notifications gets an empty body. A batch of more than 10 requests, a malformed body, or a single request gets one error object.
+
+To turn rate limiting off, set `rate_limiting_enabled = false` under `[evm]` in `app.toml` and `rate-limiting-enabled = false` under `[rpc]` in `config.toml`.
+
+### Large log queries
+
+`eth_getLogs`, `eth_getFilterLogs`, and filter polls that span more than 100 blocks share a rate limit across all clients. The HTTP and WebSocket servers each keep their own budget at this rate. Set the rate, in queries per second, with `large_log_query_rps` under `[evm]` in `app.toml`. The default is `30`. Set it to `0` to turn the limit off. The node refuses to start with a negative value.
+
+Without a free token, the node refuses an `eth_getLogs` or `eth_getFilterLogs` call with JSON-RPC error `-32005` (limit exceeded, retry later). A filter poll is cut to the next 100 blocks instead, so a filter that has fallen behind keeps advancing. The node checks its load before it takes a token, so a query refused under load does not spend one.
+
+```toml
+[evm]
+large_log_query_rps = 30
+```
+
+### Block filter polls
+
+`max_block_filter_hashes` under `[evm]` (default `1000`) caps how many block heights one `eth_getFilterChanges` poll on an `eth_newBlockFilter` filter covers. The filter reads the CometBFT block store from a cursor that starts at the block after the head at filter creation. A poll never returns a block from before the filter existed. Each poll returns hashes oldest first, and later polls return the rest. If pruning passes the cursor, the poll fails with a `-32000` error of the form `blocks X to Y were pruned before the filter read them`. The filter then resumes from the earliest available block.
+
+```toml
+[evm]
+max_block_filter_hashes = 1000
+```
+
+<Note>
+Like geth, `eth_getFilterLogs` rejects a block filter. The error is `filter does not exist`.
+</Note>
+
+### Method deadlines
+
+Since v6.8.0, the node applies a deadline to EVM JSON-RPC methods over HTTP and WebSocket. A method that runs past its deadline returns JSON-RPC error `-32002` (`request timed out`). The node also increments `rpc_deadline_exceeded_total`, labeled by `plane` (`evm`) and `method_namespace` (for example, `eth` or `debug`).
+
+Configure the deadlines in the `[evm]` section of `app.toml`:
+
+| Config key | Default | Description |
+| --- | --- | --- |
+| `rpc_default_timeout` | `30s` | Deadline for any method without its own entry. `0` turns off the default deadline. |
+| `rpc_method_timeouts` | `["eth_estimateGasAfterCalls=5m"]` | List of `"method=duration"` overrides. A name ending in `*` matches every method with that prefix, and the longest prefix wins. A duration of `0` means this setting applies no deadline. |
+
+```toml
+[evm]
+rpc_default_timeout = "30s"
+rpc_method_timeouts = ["eth_estimateGasAfterCalls=5m"]
+```
+
+Some methods have built-in entries:
+
+- `eth_call`, `eth_estimateGas`, and `eth_createAccessList` use `simulation_evm_timeout` (default `1m0s`) as their deadline.
+- `eth_sendRawTransaction`, `eth_sendTransaction`, and `eth_getTransactionCount` enforce `write_timeout` themselves, and `debug_trace*` methods enforce `trace_timeout`. This setting gives them no deadline of its own.
+
+A broader wildcard such as `eth_*` does not change these methods. To override one, name it exactly, for example `"eth_call=10s"`.
+
+Over HTTP, the node also ends every request just before `write_timeout` (default `30s`) with the same `-32002` error. To let a method run longer over HTTP, raise `write_timeout` above its deadline.
 
 ## Validator-specific monitoring
 
@@ -519,6 +616,8 @@ prometheus-listen-addr = ":26660"
 If a seed node cannot open the Prometheus listener, the seed fails to start. For example, the port can be in use, or the address can be invalid. A full node logs the error and continues to run.
 </Warning>
 
+Since v6.7.2, when Prometheus metrics are enabled, every node also exports the `tendermint_p2p_known_addresses` gauge. It counts the distinct peers that the node has an address for: connected peers, configured persistent and bootstrap peers, and peers learned through PEX. The node publishes this gauge and `tendermint_p2p_peers` at startup, before any peer connects, and refreshes both every 10 seconds.
+
 ### Metrics server limits
 
 The metrics server uses a 10s read header timeout, a 10s read timeout, a 30s write timeout, and a 60s idle timeout.
@@ -543,7 +642,7 @@ The `tendermint` namespace also has these subsystems:
 
 ## EVM RPC OpenTelemetry metrics
 
-The EVM RPC layer emits OpenTelemetry metrics through the process-wide `MeterProvider` (for example, a Prometheus exporter). It emits these metrics in parallel with the legacy `sei_*` metrics, so you can migrate dashboards incrementally.
+The EVM RPC layer emits OpenTelemetry metrics through the process-wide `MeterProvider` (for example, a Prometheus exporter).
 
 ### Available EVM RPC metrics
 
@@ -551,6 +650,7 @@ The EVM RPC layer emits OpenTelemetry metrics through the process-wide `MeterPro
 | --- | --- | --- |
 | `evmrpc_request_latency_seconds` | Histogram | EVM RPC request latency in seconds. |
 | `evmrpc_websocket_connects_total` | Counter | Number of new WebSocket connections. |
+| `evmrpc_websocket_connections` | Gauge | Number of currently connected WebSocket clients. |
 | `evmrpc_redirected_requests_total` | Counter | Number of EVM RPC requests forwarded to another validator. Labeled by `endpoint` and `connection`. |
 | `evmrpc_historical_debug_trace_attempts_total` | Counter | Number of `debug_trace*` requests that target historical blocks beyond the configured max block lookback. Labeled by `endpoint` and `connection`. |
 | `evmrpc_requests_rejected_total` | Counter | Number of JSON-RPC requests that admission control rejected. Labeled by `protocol` (`http` or `ws`) and `reason`. For HTTP, `reason` is `oversize` (larger than `max_request_body_bytes`, HTTP 413), `budget_midread` (the `max_concurrent_request_bytes` budget ran out, HTTP 429), `slow_body`, `rate_limited`, `unparseable`, or `read_error`. For WebSocket, `reason` is `oversize` (close code `1009`) or `busy` (no budget within `ws_admission_timeout`, JSON-RPC error `-32005`). See [Frame size and concurrency limits](/evm/evm-parity/websocket#frame-size-and-concurrency-limits). |
@@ -565,9 +665,9 @@ The `evmrpc_request_latency_seconds` histogram carries these labels:
 | `error_class` | A low-cardinality classification of the failure. An empty string means success. Possible values include `panic`, `execution_reverted`, `evm_not_supported`, `sei_legacy_disabled`, `association_missing`, `jsonrpc_error`, and `unknown`. |
 | `jsonrpc_code` | A low-cardinality bucket for the JSON-RPC error code: `spec` (predefined range `-32700..-32600`), `server` (server-defined range `-32099..-32000`), or `other`. An empty string means no code (success or an untyped error). |
 
-### Migrating from legacy EVM RPC metrics
+### Replacing removed legacy EVM RPC metrics
 
-These legacy `sei_*` metrics remain available today but are deprecated. They are scheduled for removal after dashboards migrate to the `evmrpc_*` OpenTelemetry metrics:
+Since v6.8.0, the node does not emit the legacy `sei_*` EVM RPC metrics. If your dashboards or alerts still use them, switch to these replacements:
 
 | Legacy metric | Replacement |
 | --- | --- |
@@ -575,7 +675,7 @@ These legacy `sei_*` metrics remain available today but are deprecated. They are
 | `sei_websocket_connect` | `evmrpc_websocket_connects_total` |
 | `sei_rpc_request_counter` | `evmrpc_request_latency_seconds` (use the histogram count with the `success` and `error_class` labels) |
 
-Before the legacy metrics are removed, update your Prometheus and Grafana dashboards to use the `evmrpc_*` metrics. The latency unit changed from milliseconds (`sei_rpc_request_latency_ms`) to seconds (`evmrpc_request_latency_seconds`). Adjust any thresholds and panel formatting to match.
+The latency units differ. `sei_rpc_request_latency_ms` reports milliseconds, and `evmrpc_request_latency_seconds` reports seconds. Adjust any thresholds and panel formatting to match.
 
 ## FlatKV OpenTelemetry metrics
 
@@ -589,7 +689,7 @@ The FlatKV state store emits OpenTelemetry metrics through the process-wide `Met
 | `flatkv_apply_changesets_latency` | Histogram | Time taken to apply changesets to FlatKV (seconds). |
 | `flatkv_commit_latency` | Histogram | Time taken to commit FlatKV changes (seconds). |
 | `flatkv_commit_batch_latency` | Histogram | Time taken to commit a FlatKV data DB batch (seconds). |
-| `flatkv_batch_read_old_values_latency` | Histogram | Time taken to batch read old FlatKV values (seconds). |
+| `flatkv_account_update_latency` | Histogram | Time taken to stage one block's account changes in the FlatKV account DB (seconds). |
 | `flatkv_num_kv_pairs` | Counter | Number of key-value pairs applied to FlatKV. |
 | `flatkv_pending_writes` | Gauge | Current number of pending FlatKV writes. |
 | `flatkv_current_version` | Gauge | Current committed FlatKV version. |
@@ -636,18 +736,61 @@ Both counters have a `db` attribute. Its value is the name of the data directory
 | `ss-enable-read-write-metrics` | `[state-store]` | State store, when `ss-backend = "pebbledb"` |
 | `enable-read-write-metrics` | `[receipt-store]` | Pebble-based receipt store |
 
+<Note>
+A generated `app.toml` does not include `enable-read-write-metrics` under `[receipt-store]`. To turn on the receipt store counters, add the key by hand. The node still reads it.
+</Note>
+
 ```toml
 [state-commit.flatkv]
 enable-read-write-metrics = true
 ```
 
-## Log query parallelism for `littidx`
+## Subspace query limits
 
-With the `littidx` receipt store, each `eth_getLogs` query scans several blocks at the same time. Results stay in block and transaction order. `log-filter-parallelism` under `[receipt-store]` sets how many blocks one query scans at once. The default is `16`, and a value of `0` or less uses the default. The setting has no effect on `pebbledb`.
+Since v6.8.0, `/store/<store>/subspace` ABCI queries read only from the state store (SS). A node with SS disabled rejects every `/subspace` query with code `37` (`feature not supported`) and the message `subspace queries require the state store`. A node with SS enabled applies these limits:
+
+- It rejects an empty prefix with `subspace prefix must not be empty`.
+- It fails a scan that would exceed the pair or byte cap with `subspace result exceeds limit`.
+- It rejects a query beyond the concurrency limit with `subspace query busy`.
+
+If your indexer issues wide `/subspace` queries, narrow the prefix, split the scan by sub-prefix, or raise the caps.
+
+| Metric | Type | Description |
+| --- | --- | --- |
+| `subspace_query_rejected` | Counter | Number of rejected `/subspace` ABCI queries. Labeled by `reason`: `semaphore` (the concurrency limit was exceeded), `cap_exceeded` (the scan hit the pair or byte cap), or `ss_disabled` (the state store is disabled). |
+
+Tune the caps in the `[state-commit]` section of `app.toml`. A value of `0` or less uses the default, and there is no unlimited setting:
+
+| Config key | Default | Description |
+| --- | --- | --- |
+| `sc-subspace-max-pairs` | `1000` | Maximum number of key-value pairs a `/subspace` scan may return. |
+| `sc-subspace-max-bytes` | `4194304` (4 MiB) | Maximum combined size, in bytes, of the keys and values a `/subspace` scan may return. |
+| `sc-subspace-query-max-inflight` | `2` | Maximum number of concurrent `/subspace` queries. |
 
 ```toml
-[receipt-store]
-log-filter-parallelism = 16
+[state-commit]
+sc-subspace-max-pairs = 1000
+sc-subspace-max-bytes = 4194304
+sc-subspace-query-max-inflight = 2
+```
+
+## State proof queries
+
+Since v6.8.0, ABCI `/store` state proofs are off by default. A query with `prove=true` on `/store/<store>/key` fails with code `37` (`feature not supported`) and the message `state proofs are disabled on this node; set state-commit.sc-enable-state-proof = true to enable`. The node also increments `state_proof_rejected`. This breaks the Tendermint light client proxy and any client that sets `prove=true`.
+
+| Metric | Type | Description |
+| --- | --- | --- |
+| `state_proof_rejected` | Counter | Number of ABCI `/store` state proof queries rejected because proofs are disabled. Labeled by `store` (the store the query targeted) and `latest` (whether the query was at the latest height). |
+
+To keep serving state proofs, set `sc-enable-state-proof = true` in the `[state-commit]` section of `app.toml`. This option is temporary.
+
+| Config key | Default | Description |
+| --- | --- | --- |
+| `sc-enable-state-proof` | `false` | Serves deprecated ABCI `/store` state proofs when `true`. |
+
+```toml
+[state-commit]
+sc-enable-state-proof = true
 ```
 
 ## Per-block hash logger
@@ -879,6 +1022,6 @@ testEthGetLogs();
 
 </Accordion>
 
-For specific customizations or other metrics, ask the Sei
-technical communities on [Telegram](https://t.me/+ZN-NcvOWStQwMzk0) or
-[Discord](https://discord.gg/sei).
+For specific customizations or other metrics, ask in the
+[Sei Tech Chat](https://t.me/+KZdhZ1eE-G01NmZk) on Telegram or on
+[Discord](https://discord.gg/mCJU2ReWxe).

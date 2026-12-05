@@ -20,8 +20,6 @@ After the migration, the SS layer is repartitioned into two cooperating stores:
 This migration changes only the **SS** layer. It does not change the SC layer or
 the app hash, so the change is invisible to the network.
 
-<Info>This guide follows the canonical procedure in the `sei-chain` repository: [`docs/migration/giga_store_migration.md`](https://github.com/sei-protocol/sei-chain/blob/main/docs/migration/giga_store_migration.md). If anything here drifts, open an issue there.</Info>
-
 ## Prerequisites
 
 <Warning>Run this migration on **RPC nodes only**. This flow does not support validator nodes or archive nodes yet, so do not run it against either.</Warning>
@@ -34,9 +32,11 @@ the app hash, so the change is invisible to the network.
 - Disk headroom for two SS databases. The EVM split does not duplicate data, but
   the old and new layouts may briefly coexist on disk during the migration.
 
-The migration **requires a full state sync**. There is no in-place migration
-path and no live "dual-write then split" workflow. The state sync wipes the
-local data directory and imports a fresh snapshot into the new layout.
+The migration **requires a full state sync**, or a restore of a data-directory
+snapshot from a node that already runs with `evm-ss-split = true` (see Step 2).
+There is no in-place migration path and no live "dual-write then split"
+workflow. The state sync wipes the local data directory and imports a fresh
+snapshot into the new layout.
 
 ## Benefits
 
@@ -64,7 +64,7 @@ sc-enable = true
 [state-store]
 ss-enable = true
 
-# Use PebbleDB for the Cosmos SS MVCC DB and every EVM SS sub-DB.
+# Use PebbleDB for the Cosmos SS MVCC DB and the EVM SS DB.
 ss-backend = "pebbledb"
 
 # Route EVM state to the dedicated EVM SS backend.
@@ -72,15 +72,19 @@ ss-backend = "pebbledb"
 # everything else. When true, EVM data is routed exclusively to the EVM SS
 # backend; non-EVM data stays in Cosmos SS. No fallback between backends.
 evm-ss-split = true
+
+# Keep all EVM SS data in one DB (the default). Leave this false: the
+# per-type DB layout is experimental.
+evm-ss-separate-dbs = false
 ```
 
 <Warning>Keep `ss-backend = "pebbledb"` during this migration. RocksDB support for the state store will be removed. No target release has been published. If the node already uses RocksDB, follow [Move off RocksDB](/node/node-operators#move-off-rocksdb).</Warning>
 
 ### Step 2: State sync into the new layout
 
-Giga SS Store is fully compatible with the existing state-snapshot format. On
-import, the composite state store routes each snapshot node based on the
-importing node's `evm-ss-split`:
+Giga SS Store is fully compatible with the existing P2P state-sync snapshot
+format. On import, the composite state store routes each snapshot node based on
+the importing node's `evm-ss-split`:
 
 - With `evm-ss-split = true`, EVM snapshot nodes go only into EVM SS, and
   non-EVM nodes go only into Cosmos SS.
@@ -88,7 +92,9 @@ importing node's `evm-ss-split`:
   accepts snapshots from either the old or the new FlatKV module.
 
 Both stores are then fully populated at the snapshot height, so the node can
-serve reads immediately.
+serve reads immediately. A state-sync snapshot does not depend on the SS layout
+of the node that serves it. Giga SS Store changes only how the importing node
+writes the snapshot to disk.
 
 The [state sync guide](/node/statesync) documents the full flow. The minimal
 flow for this migration is:
@@ -129,6 +135,25 @@ sudo systemctl restart seid
 ```
 
 <Warning>Make sure `priv_validator_key.json` is in safe storage before you delete it from the config directory. The loss of this key is unrecoverable for a validator but does not matter for RPC-only nodes. If you follow these steps from the wrong checklist, you can lose a validator key permanently.</Warning>
+
+#### Alternative: restore a data-directory snapshot from a Giga SS node
+
+<Warning>**Restoring a snapshot requires you to trust the snapshot provider.** A malicious or compromised provider could corrupt a snapshot in ways that are not immediately detectable. Your node cannot verify the historical state in a snapshot at all. For safe bootstrapping, use [state sync](/node/statesync). It is the only officially supported bootstrap method for Sei Mainnet.</Warning>
+
+Unlike a state-sync snapshot, a data-directory snapshot (a tarball of
+`~/.sei/data`) depends on the SS layout. A tarball from a node that runs with
+`evm-ss-split = true` holds a separate EVM SS directory:
+`data/state_store/evm/{backend}`, or `data/evm_ss` on a node created before the
+layout change. You can restore such a tarball and set `evm-ss-split = true`
+instead of running state sync.
+
+Set `ss-backend`, `evm-ss-separate-dbs`, `ss-db-directory`, and
+`evm-ss-db-directory` to the values of the node that the snapshot came from.
+Confirm these values with the provider before you restore. The SS paths include
+the backend name. If `ss-backend` differs, the node opens empty SS directories.
+It then starts with the restored SC data and an empty SS instead of refusing to
+start. A tarball from a node without the EVM SS split does not work this way.
+Use the state sync flow above instead.
 
 ### Step 3: Verify the new layout
 
@@ -218,16 +243,23 @@ config changes:
   `memiavl_only` to `migrate_evm` at the same height and starts to move keys.
   The node does not restart.
 
-In v6.7, governance can start only the EVM migration. The later write modes
-(`migrate_all_but_bank`, `all_migrated_but_bank`, `migrate_bank`, and
-`flatkv_only`) exist, but no parameter starts them.
+Since v6.8.0, the migration has a second phase. After the EVM migration
+completes, `migrate_cosmos` moves every other module, including `bank/`, from
+memiavl to FlatKV. The same `NumKeysToMigratePerBlock` parameter paces both
+phases. A node starts `migrate_cosmos` only while the `MigrateCosmosEnabled`
+parameter in the `migration` subspace is `true`. The v6.8 upgrade sets it to
+`true`. Setting it to `false` keeps nodes from starting `migrate_cosmos`, but it
+does not stop a running one. To pause a running phase, set
+`NumKeysToMigratePerBlock` to `0`.
 
 During the migration, the node reads and iterates over both backends. The
 migration deletes a key from memiavl when it copies the key to FlatKV. If both
 backends report a key, the node uses the memiavl value. The migration boundary
-advances at most once per block. When the migration starts, the node stops
-serving state proofs for the `evm` store, because FlatKV has no proof builder.
-Proofs for other modules still work.
+advances at most once per block. FlatKV has no proof builder, so the node stops
+serving state proofs for the `evm` store when the EVM migration starts. When
+`migrate_cosmos` starts, the same applies to every other store. Since v6.8.0,
+the node also rejects every ABCI state-proof query unless you set
+`sc-enable-state-proof = true` under `[state-commit]`. The default is `false`.
 
 ### Pinning a write mode
 
@@ -248,10 +280,14 @@ reads from memiavl.</Warning>
 
 A node pinned to `memiavl_only` does not take part in the migration. When
 governance starts the migration, the pinned node diverges from the network.
-Since v6.7.1, a node also refuses to start if a pinned `evm_migrated`,
-`all_migrated_but_bank`, or `flatkv_only` mode disagrees with the migration
-state on disk. The error starts with `write mode is pinned to`. The `cosmos_only` value from v6.4 and v6.5 `app.toml` files is
-still accepted as an alias for `memiavl_only`.
+Since v6.7.1, a node also refuses to start if a pinned mode disagrees with the
+migration state on disk. The check covers `migrate_evm`, `evm_migrated`,
+`migrate_cosmos`, and `flatkv_only`. The error starts with
+`write mode is pinned to`. Since v6.8.0, `sc-write-mode` does not accept
+`migrate_all_but_bank`, `all_migrated_but_bank`, or `migrate_bank`. A node with
+one of these values refuses to start, even in `auto` mode. The `cosmos_only`
+value from v6.4 and v6.5 `app.toml` files is still accepted as an alias for
+`memiavl_only`.
 
 ### Write modes
 
@@ -260,9 +296,7 @@ still accepted as an alias for `memiavl_only`.
 | `memiavl_only` | memiavl is the only SC backend. FlatKV is not created. |
 | `migrate_evm` | Moves `evm/` keys from memiavl to FlatKV. |
 | `evm_migrated` | The steady state after the `evm/` migration. |
-| `migrate_all_but_bank` | Moves every remaining module except `bank/`. |
-| `all_migrated_but_bank` | The steady state after that move. |
-| `migrate_bank` | Moves the `bank/` module. |
+| `migrate_cosmos` | Since v6.8.0, moves every module except `evm/`, including `bank/`, from memiavl to FlatKV. |
 | `flatkv_only` | FlatKV is the only SC backend. memiavl is not created. A node can state sync directly into this mode. |
 | `auto` | Derives the mode from the migration state on disk. This is the default. |
 
@@ -306,7 +340,46 @@ The `seidb import-flatkv-from-memiavl` command populates a FlatKV store from an 
 
 In the default `auto` write mode, the node does not use a FlatKV store that this
 command creates. The store has no migration metadata, so the node starts in
-`memiavl_only`.
+`memiavl_only`. Once memIAVL is more than one block past the store, the node
+deletes the store the next time it loads. For details, see
+[Automatic cleanup of a stale idle FlatKV directory](#automatic-cleanup-of-a-stale-idle-flatkv-directory).
+
+### Versions below the FlatKV history floor
+
+FlatKV keeps a bounded window of history: its retained snapshots, plus the WAL
+from the oldest of them. That oldest snapshot is the history floor. FlatKV can
+rebuild any version from the floor through the latest committed version. Right
+after the migration kickoff, the floor is the seed snapshot that the kickoff
+creates. FlatKV cannot rebuild a version outside that range, so operations that
+need one fail:
+
+- **Rollback.** Since v6.7.1, `seid rollback` to a version below the floor fails
+  before it rolls back any store. The error ends in `use state sync instead`.
+  Both memIAVL and FlatKV stay at their current version, so you can restart the
+  node at its current height. To recover, resync the node with
+  [state sync](/node/statesync) instead of rolling back. For the full error, see
+  [Rollback target below the FlatKV history floor](/node/troubleshooting#rollback-target-below-the-flatkv-history-floor).
+- **Historical proofs and state-sync snapshots.** ABCI queries with
+  `prove=true` and state-sync snapshots, such as `seid snapshot --height`, fail
+  at a version below the floor. If FlatKV is the store that cannot rebuild the
+  version, the error includes `version unreachable`.
+
+### Automatic cleanup of a stale idle FlatKV directory
+
+Since v6.7.1, in `auto` write mode, the node deletes a stale idle FlatKV
+directory when it loads its commit store, for example at startup. A directory is
+idle when it has no migration state. Examples are the seed that a migration
+kickoff creates and a store that `seidb import-flatkv-from-memiavl` creates. An
+idle directory is stale when its version is above memIAVL's version, or more
+than one block behind it. The next migration kickoff creates a fresh seed, so
+deleting the directory is safe. When the node deletes a directory, it logs a
+`discarding stale idle flatkv directory` warning with the memIAVL and FlatKV
+versions and the directory path.
+
+The node keeps an idle directory that is exactly one block behind memIAVL. A
+torn kickoff commit leaves a store in that state: the node crashed between the
+memIAVL and FlatKV commits of the kickoff block. The node rolls memIAVL back to
+the directory's version and replays the next block.
 
 ## FAQ
 
@@ -358,13 +431,12 @@ IAVL-style proofs.
 
 In the `localnode` and `rpcnode` configuration scripts, setting
 `GIGA_STORAGE=true` defaults `RECEIPT_BACKEND` to `pebble` unless you set
-`RECEIPT_BACKEND` explicitly. To use a different value with Giga Storage, set the
-`RECEIPT_BACKEND` environment variable explicitly. The explicit value takes
-precedence over the default.
+`RECEIPT_BACKEND` explicitly.
 
-The supported receipt-store backends are `pebbledb` (also called `pebble`) and
-`littidx`. For details on `littidx`, see the
-[node operations guide](/node/node-operators). The former `parquet` option was
-removed. The node rejects an unsupported value for `RECEIPT_BACKEND` (or
-`rs-backend` in `app.toml`) with an error
-(`unsupported receipt-store backend "parquet"; supported: pebbledb, littidx`).
+Since v6.8.0, `rs-backend` accepts only `pebbledb` (also called `pebble`). The
+same applies to `RECEIPT_BACKEND`, which the scripts copy into `rs-backend`. The
+node refuses to start with `rs-backend = "littidx"` and logs
+`receipt-store backend "littidx" cannot be selected from app.toml; it is opened by Giga through its own storage config`.
+If a v6.7 `app.toml` sets `littidx`, change it to `pebbledb` before you start
+v6.8.0. Any other value, such as `parquet`, fails with
+`unsupported receipt-store backend "parquet"; supported: pebbledb`.

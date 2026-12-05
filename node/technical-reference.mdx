@@ -36,17 +36,9 @@ seid tendermint show-validator
 seid query node info
 ```
 
-#### Experimental config manager (`SEI_CONFIG_MANAGER`)
-
-The experimental `SEI_CONFIG_MANAGER` environment variable selects how `seid` loads its configuration. The value must match exactly.
-
-- Unset or `legacy`: the default config loader.
-- `v2`: boots the node the same way as `legacy`, from the same `config.toml` and `app.toml`, and also logs config validation warnings. It never changes your files, and the node always starts. `v2` does not validate a new node on its first start, because its config files do not exist yet.
-- Any other value: `seid` refuses to start with an `invalid SEI_CONFIG_MANAGER` error.
-
-```bash
-SEI_CONFIG_MANAGER=v2 seid start
-```
+<Warning>
+  Since v6.8.0, `seid` has no Cosmos gRPC (`9090`) or gRPC-Web (`9091`) server. `seid start` accepts the `--grpc.enable`, `--grpc.address`, `--grpc-web.enable`, and `--grpc-web.address` flags but ignores them. The `--grpc-only` flag does not exist, so `seid start --grpc-only` fails with `unknown flag: --grpc-only`. Remove `--grpc-only` from your service unit. An `app.toml` that still has `[grpc]` or `[grpc-web]` sections loads normally, but `seid` ignores those keys, so you can delete them. Query the same services over REST on port `1317` at the same paths (for example, `GET /cosmos/bank/v1beta1/balances/{address}`). Broadcast transactions with `POST /cosmos/tx/v1beta1/txs` or Tendermint RPC `broadcast_tx_sync`.
+</Warning>
 
 #### Freeze mode (`--freeze-height`)
 
@@ -75,7 +67,7 @@ freeze-height = 0
 ```
 
 <Warning>
-  Freeze mode is supported only for full nodes. In validator or seed mode, the node rejects a non-zero `freeze-height` at startup with an error (`freeze height is not supported in <mode> mode`). Freeze mode also does not run with Autobahn. When `autobahn-config-file` is set in `config.toml`, startup fails with `freeze height is not supported with Autobahn`. You also cannot combine `freeze-height` with `halt-height`, `halt-time`, or the `--grpc-only` start flag. The node rejects each combination at startup.
+  Freeze mode is supported only for full nodes. In validator or seed mode, the node rejects a non-zero `freeze-height` at startup with an error (`freeze height is not supported in <mode> mode`). Freeze mode also does not run with Autobahn. When `autobahn-config-file` is set in `config.toml`, startup fails with `freeze height is not supported with Autobahn`. You also cannot combine `freeze-height` with `halt-height` or `halt-time`. The node refuses to start with `freeze-height cannot be combined with halt-height or halt-time`. Binaries before v6.8.0 also refuse `freeze-height` with `--grpc-only` (`freeze-height cannot be used with grpc-only mode`). v6.8.0 has no `--grpc-only` flag.
 </Warning>
 
 ### Frozen RPC router
@@ -198,12 +190,12 @@ The command accepts these flags:
 - `--db-dir` (`-d`): For FlatKV, the FlatKV data directory. For memIAVL, the memIAVL root directory that contains `current/` and `snapshot-*`. Required unless you use `composite`.
 - `--flatkv-dir` and `--memiavl-dir`: The two data directories for `--backend composite`. You must set both in that mode.
 - `--height`: The target version. FlatKV WAL-replays to it, and memIAVL resolves `snapshot-<height>/evm` (`0` selects the `current` symlink).
-- `--memiavl-open-mode`: How the command reads memIAVL. `snapshot` (the default) scans the snapshot file at `--height`. It is the fastest mode, but it needs a snapshot at that height, or `--height 0`. `changelog` reads the nearest snapshot at or below `--height` and adds the changelog's EVM writes up to `--height`. `replay` opens the database, replays the changelog to `--height`, and walks the tree. It is about 10 times slower than `snapshot`. `changelog` and `replay` return the same rows. Use one of them when no snapshot exists at `--height`.
+- `--memiavl-open-mode`: How the command reads memIAVL. `snapshot` (the default) scans the snapshot file at `--height`. It is the fastest mode, but it needs a snapshot at that height, or `--height 0`. `changelog` reads the nearest snapshot at or below `--height` and adds the changelog's EVM writes up to `--height`. `replay` opens the database read-only, replays the changelog to `--height`, and walks the tree. It is about 10 times slower than `snapshot`. `changelog` and `replay` return the same rows. Use one of them when no snapshot exists at `--height`. Inspect mode accepts all three modes. On a live node, `changelog` and `replay` can read a changelog record that the node is still writing. The command then leaves the changelog untouched and fails with an error that starts with `the changelog under <dir> ends mid-record`. Run the command again. If the error repeats, the changelog is corrupt and the node needs attention.
 - `--memiavl-normalization`: The memIAVL normalization mode. Use `semantic` or `independent` for the raw EVM key-value decoder, or `translator` for the current migration mapping. The default is `semantic`.
-- `--json`: Print the digest or inspect report as one JSON object on stdout, and the progress messages on stderr.
-- `--inspect-bucket`: Inspect one normalized bucket (`account`, `code`, `storage`, or `misc`), not the global digest. Inspect mode with `--memiavl-normalization translator`, or with `--details` on the `storage` bucket, requires `--memiavl-open-mode snapshot`.
+- `--json`: Print the digest or inspect report as one JSON object on stdout, and send the narration, progress, and warnings to stderr. The command lowers storage-layer logging to error level to keep it off stdout. For an unattended run, also set `SEI_LOG_OUTPUT=stderr`, so that an error-level log line cannot corrupt the JSON report.
+- `--inspect-bucket`: Inspect one normalized bucket (`account`, `code`, `storage`, or `misc`), not the global digest. Inspect mode accepts all three backends, including `composite` for a node in the middle of the migration. Inspect mode with `--memiavl-normalization translator`, or with `--details` on the `storage` bucket, requires `--memiavl-open-mode snapshot`.
 - `--inspect-plan` (inspect mode): A JSON file that lists several inspect reports to produce from one scan. It replaces the single-report inspect flags.
-- `--key-offset` (inspect mode): The byte offset into the physical key, applied before `--key-prefix` or sharding.
+- `--key-offset` (inspect mode): The byte offset into the physical key, applied before `--key-prefix` or sharding. Physical keys start with the module name, so an EVM row's key starts with `evm/`. Use `--key-offset 4` to skip that prefix and make `--key-prefix` apply to the EVM key itself (for example, `--key-offset 4 --key-prefix 03` filters storage keys).
 - `--key-prefix` (inspect mode): A hex prefix, relative to `--key-offset`, that filters physical keys.
 - `--shard-next-bytes` (inspect mode): Group matching keys by this many bytes after `--key-prefix`.
 - `--list` (inspect mode): List pairs of matching keys and logical values instead of shard `bucket_digest` values.
@@ -244,6 +236,32 @@ The command accepts these flags:
 - `--read-limit-mb`: The maximum read speed in MiB/s. The default is `64`, and `0` turns the limit off. Raise it only for offline runs.
 
 With `--lthash`, the output lists the count and checksum of each bucket, the `TOTAL`, and a `PASS` or `FAIL` line. On a mismatch, the command prints `TOTAL FAIL` and stops with an error. The command skips the check when the snapshot has no committed LtHash to compare with.
+
+#### Auditing FlatKV snapshot lattice hashes
+
+The `audit-flatkv` subcommand verifies one FlatKV snapshot against its own metadata. It recomputes the snapshot's per-module, per-database, and store-wide lattice hashes and key counts from a full scan of its rows, and compares each against the values the snapshot's metadata records. It prints a report and exits non-zero when any comparison fails, so you can gate a check on its exit status.
+
+The command hard-links the snapshot into a temporary directory under the FlatKV root and opens it read-only, so you can safely audit a snapshot of a running node.
+
+```bash
+# Audit the snapshot the current link names
+seidb audit-flatkv $HOME/.sei/data/state_commit/flatkv
+
+# Audit a specific snapshot version
+seidb audit-flatkv $HOME/.sei/data/state_commit/flatkv --snapshot-version <n>
+
+# Cap reads at 64 MiB/s and print without ANSI colors
+seidb audit-flatkv $HOME/.sei/data/state_commit/flatkv \
+    --read-limit-mb 64 --no-color
+```
+
+The command accepts these flags:
+
+- `--snapshot-version`: The snapshot version to audit. The default, `0`, selects the snapshot the current link names.
+- `--read-limit-mb`: A cap on the key and value bytes read, in MiB/s. The default, `0`, means no cap.
+- `--no-color`: Print the report without ANSI colors. The default is `false`.
+
+The report has a section for each database, with a section for each module, followed by the store-wide totals, the scan's throughput, and a `PASS` or `FAIL` verdict. The report marks each mismatch as `MISMATCH` and shows the scanned and recorded values side by side.
 
 #### Inspecting hash log archives
 
@@ -425,7 +443,6 @@ freeze-height = 0
 # API configuration
 [api]
 enable = true
-swagger = true
 address = "tcp://0.0.0.0:1317"
 max-open-connections = 1000
 
@@ -440,38 +457,9 @@ ss-enable = true
 ss-backend = "pebbledb"
 ss-keep-recent = 100000
 ss-prune-interval = 600
-
-# gRPC server configuration
-[grpc]
-enable = true
-address = "0.0.0.0:9090"
-# Maximum message size, in bytes, that the server accepts. Default 4 MiB.
-max-recv-msg-size = 4194304
-# Maximum number of simultaneous open connections. 0 means unlimited.
-max-open-connections = 1000
-# Duration after which an idle connection is closed. 0 means infinity.
-max-connection-idle = "5m0s"
-# Maximum duration a connection may exist before it is closed. 0 means infinity.
-max-connection-age = "0s"
-# Extra time after max-connection-age before the server closes the connection.
-# 0 means infinity.
-max-connection-age-grace = "0s"
-# Interval after which, with no activity, the server pings the client for liveness.
-keepalive-time = "2h0m0s"
-# Duration the server waits for a keepalive ping ack before closing the connection.
-keepalive-timeout = "20s"
-# Minimum interval between client keepalive pings.
-# The server penalizes clients that ping more often.
-keepalive-min-time = "5m0s"
-# Whether the server allows keepalive pings even when there are no active streams.
-keepalive-permit-without-stream = false
 ```
 
 </Accordion>
-
-<Note>
-  If an older `app.toml` does not have these `[grpc]` keys, the node uses the defaults shown above, not unlimited values. A negative keepalive or connection-age duration falls back to its default.
-</Note>
 
 ### Config.toml parameters
 
@@ -574,7 +562,7 @@ These parameters define the network's behavior:
 ```text
 Block Time: ~400ms target
 Max Validators: 40
-Unbonding Period: 21 days
+Unbonding Period: 7 days
 Minimum Self Delegation: 1 SEI
 
 Slashing Parameters:
@@ -584,11 +572,6 @@ Slashing Parameters:
   - slash_fraction_downtime:     0%   (no stake slash; jail only)
   - slash_fraction_double_sign:  0%   (no stake slash; double-signing still triggers
                                        permanent tombstoning)
-
-Oracle Parameters:
-  - min_valid_per_window:        0%   (default changed from 5% now that the Oracle
-                                       Price Feeder is retired; distinct from the
-                                       slashing module's min_signed_per_window above)
 ```
 
 <Info>
