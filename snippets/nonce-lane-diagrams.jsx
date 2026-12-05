@@ -241,74 +241,248 @@ export const NonceLanes = () => {
   const math = 'var(--sei-font-math)';
   const ok = 'var(--sei-diagram-ok, #1a7a00)';
   const bad = 'var(--sei-diagram-error, #c20a00)';
-  const chip = (x, y, label, state, key) => {
+  const hairline = 'rgba(128, 128, 128, 0.25)';
+
+  const steps = [
+    {
+      title: 'One nonce, two halves',
+      text: 'EntryPoint v0.8 stores a UserOperation nonce as one uint256: a 192-bit key in the high bits and a 64-bit sequence in the low bits. The repository calls a key a lane.'
+    },
+    {
+      title: 'Each lane keeps its own sequence',
+      text: 'The EntryPoint keeps one sequence counter per lane. Operations on the same lane stay strictly sequential, so the implementation allows at most one in-flight operation per lane.'
+    },
+    {
+      title: 'A revert still consumes its sequence',
+      text: 'An operation that executes and reverts still consumes its lane sequence. Lane 2 moves on to sequence 2.'
+    },
+    {
+      title: 'A fresh lane is valid immediately',
+      text: 'A new lane costs nothing to open. It starts at sequence 0 and is valid immediately.'
+    },
+    {
+      title: 'Lanes never wait on each other',
+      text: 'Operations on different lanes have no ordering relationship. Whatever happens on one lane, the others stay valid.'
+    },
+    {
+      title: 'Lane 0 is rejected',
+      text: 'LaneAccount rejects lane 0. Most SDKs pick key 0 when you do not pass one, and work that lands entirely on key 0 is a single queue again.'
+    }
+  ];
+  const last = steps.length - 1;
+
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [reduced, setReduced] = useState(false);
+  const rootRef = useRef(null);
+  const playingRef = useRef(false);
+  const auto = useRef({ armed: true, resume: false });
+  playingRef.current = playing;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(query.matches);
+    update();
+    if (!query.addEventListener) return undefined;
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
+    return () => clearTimeout(timer);
+  }, [playing, step]);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry.intersectionRatio >= 0.3) {
+          const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
+          auto.current = { armed: false, resume: false };
+        } else if (!entry.isIntersecting && playingRef.current) {
+          setPlaying(false);
+          auto.current = { armed: false, resume: true };
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const go = (next) => {
+    auto.current = { armed: false, resume: false };
+    setPlaying(false);
+    setStep(Math.max(0, Math.min(last, next)));
+  };
+  const togglePlay = () => {
+    auto.current = { armed: false, resume: false };
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    setStep(step >= last ? 0 : step + 1);
+    setPlaying(true);
+  };
+
+  const ease = 'cubic-bezier(0.4, 0, 0.2, 1)';
+  const shown = (visible, delay) => ({ opacity: visible ? 1 : 0, transition: reduced ? 'none' : `opacity 400ms ease ${visible ? delay || 0 : 0}ms` });
+  const ghost = (pending) => ({ opacity: pending ? 1 : 0, transition: reduced ? 'none' : 'opacity 300ms ease' });
+  const slideIn = (visible, delay) => ({
+    opacity: visible ? 1 : 0,
+    transform: visible ? 'translate(0px, 0px)' : 'translate(-10px, 0px)',
+    transition: reduced ? 'none' : `transform 500ms ${ease} ${visible ? delay || 0 : 0}ms, opacity 350ms ease ${visible ? delay || 0 : 0}ms`
+  });
+  const chip = (x, y, label, state, at, delay) => {
     const c = state === 'ok' ? ok : state === 'bad' ? bad : ink;
     return (
-      <g key={key}>
-        <rect x={x} y={y} width={44} height={26} rx={5} fill={c} fillOpacity={state === 'next' ? 0 : 0.14} stroke={c} strokeOpacity={state === 'next' ? 0.5 : 0.9} strokeWidth="1.1" strokeDasharray={state === 'next' ? '3 3' : undefined} />
-        <text x={x + 22} y={y + 17} fontSize="10.5" textAnchor="middle" fill={ink} fillOpacity={state === 'next' ? 0.6 : 1}>{label}</text>
+      <g key={label + x + y}>
+        <rect x={x} y={y} width={44} height={26} rx={5} fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3" style={ghost(step < at)} />
+        <g style={slideIn(step >= at, delay)}>
+          <rect x={x} y={y} width={44} height={26} rx={5} fill={c} fillOpacity={state === 'next' ? 0 : 0.14} stroke={c} strokeOpacity={state === 'next' ? 0.5 : 0.9} strokeWidth="1.1" strokeDasharray={state === 'next' ? '3 3' : undefined} />
+          <text x={x + 22} y={y + 17} fontSize="10.5" textAnchor="middle" fill={ink} fillOpacity={state === 'next' ? 0.6 : 1}>{label}</text>
+        </g>
       </g>
     );
   };
+
+  const primaryButton = {
+    backgroundColor: 'var(--sei-maroon-100)',
+    color: '#ffffff',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 14px',
+    borderRadius: '6px',
+    minWidth: '76px',
+    cursor: 'pointer'
+  };
+  const secondaryButton = (disabled) => ({
+    backgroundColor: 'rgba(128, 128, 128, 0.14)',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 12px',
+    borderRadius: '6px',
+    opacity: disabled ? 0.4 : 1,
+    cursor: disabled ? 'default' : 'pointer'
+  });
   return (
-    <div className="not-prose w-full my-5">
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
-        <svg viewBox="0 0 880 342" role="img" aria-label="ERC-4337 two-dimensional nonce: a 192-bit lane key and a 64-bit sequence, with one sequence counter per lane" style={{ width: '100%', minWidth: 620, height: 'auto', display: 'block' }}>
-          <defs>
-            <marker id="lanes-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={accent} />
-            </marker>
-          </defs>
+    <div ref={rootRef} className="not-prose w-full my-5">
+      <div className="rounded-xl border p-4 text-neutral-800 dark:text-neutral-200" style={{ borderColor: hairline, backgroundColor: 'rgba(128, 128, 128, 0.05)' }}>
+        <div className="overflow-x-auto">
+          <svg viewBox="0 0 880 342" role="img" aria-label="ERC-4337 two-dimensional nonce: a 192-bit lane key and a 64-bit sequence, with one sequence counter per lane. Lanes advance independently, a revert still consumes its sequence, and lane 0 is rejected" style={{ width: '100%', minWidth: 620, height: 'auto', display: 'block' }}>
+            <defs>
+              <marker id="lanes-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={accent} />
+              </marker>
+            </defs>
 
-          <text x={40} y={24} fontSize="13" fontWeight="600" fill={ink}>One uint256 nonce, two dimensions</text>
-          <text x={40} y={44} fontSize="9.5" fill={ink} fillOpacity="0.55">bit 255</text>
-          <text x={640} y={44} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.55">bit 64</text>
-          <text x={840} y={44} fontSize="9.5" textAnchor="end" fill={ink} fillOpacity="0.55">bit 0</text>
-          <rect x={40} y={50} width={600} height={44} rx={6} fill={accent} fillOpacity="0.14" stroke={accent} strokeWidth="1.2" />
-          <text x={340} y={68} fontSize="12" fontWeight="600" textAnchor="middle" fill={ink}>uint192 key: the lane</text>
-          <text x={340} y={84} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">
-            any value from <tspan fontFamily={math} fontSize={11.4}>1</tspan> to <tspan fontFamily={math} fontSize={11.4}>2</tspan>
-            <tspan fontFamily={math} fontSize={8} dy={-4}>192</tspan>
-            <tspan fontFamily={math} fontSize={11.4} dy={4}>{'\u2005\u2212\u20051'}</tspan>
-            <tspan>, chosen by the caller</tspan>
-          </text>
-          <rect x={640} y={50} width={200} height={44} rx={6} fill={ink} fillOpacity="0.06" stroke={ink} strokeOpacity="0.4" strokeWidth="1.2" />
-          <text x={740} y={68} fontSize="12" fontWeight="600" textAnchor="middle" fill={ink}>uint64 sequence</text>
-          <text x={740} y={84} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">kept by the EntryPoint per lane</text>
-          <text x={440} y={118} fontSize="11" textAnchor="middle" fill={ink} fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">nonce = (lane &lt;&lt; 64) | sequence</text>
+            <text x={40} y={24} fontSize="13" fontWeight="600" fill={ink}>One uint256 nonce, two dimensions</text>
+            <text x={40} y={44} fontSize="9.5" fill={ink} fillOpacity="0.55">bit 255</text>
+            <text x={640} y={44} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.55">bit 64</text>
+            <text x={840} y={44} fontSize="9.5" textAnchor="end" fill={ink} fillOpacity="0.55">bit 0</text>
+            <rect x={40} y={50} width={600} height={44} rx={6} fill={accent} fillOpacity="0.14" stroke={accent} strokeWidth="1.2" />
+            <text x={340} y={68} fontSize="12" fontWeight="600" textAnchor="middle" fill={ink}>uint192 key: the lane</text>
+            <text x={340} y={84} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">
+              any value from <tspan fontFamily={math} fontSize={11.4}>1</tspan> to <tspan fontFamily={math} fontSize={11.4}>2</tspan>
+              <tspan fontFamily={math} fontSize={8} dy={-4}>192</tspan>
+              <tspan fontFamily={math} fontSize={11.4} dy={4}>{'\u2005\u2212\u20051'}</tspan>
+              <tspan>, chosen by the caller</tspan>
+            </text>
+            <rect x={640} y={50} width={200} height={44} rx={6} fill={ink} fillOpacity="0.06" stroke={ink} strokeOpacity="0.4" strokeWidth="1.2" />
+            <text x={740} y={68} fontSize="12" fontWeight="600" textAnchor="middle" fill={ink}>uint64 sequence</text>
+            <text x={740} y={84} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">kept by the EntryPoint per lane</text>
+            <text x={440} y={118} fontSize="11" textAnchor="middle" fill={ink} fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">nonce = (lane &lt;&lt; 64) | sequence</text>
 
-          <line x1={40} y1={134} x2={840} y2={134} stroke={ink} strokeOpacity="0.15" strokeWidth="1" />
-          <text x={40} y={158} fontSize="13" fontWeight="600" fill={ink}>The EntryPoint keeps one sequence counter per lane</text>
+            <line x1={40} y1={134} x2={840} y2={134} stroke={ink} strokeOpacity="0.15" strokeWidth="1" />
+            <text x={40} y={158} fontSize="13" fontWeight="600" fill={ink} style={shown(step >= 1)}>The EntryPoint keeps one sequence counter per lane</text>
 
-          <text x={40} y={191} fontSize="11" fill={bad} fontWeight="600">lane 0</text>
-          <line x1={38} y1={187} x2={78} y2={187} stroke={bad} strokeWidth="1.2" />
-          <text x={120} y={191} fontSize="10" fill={bad}>rejected by LaneAccount: SDKs default to key 0, and work on key 0 is one queue again</text>
+            <g style={shown(step >= 5)}>
+              <text x={40} y={191} fontSize="11" fill={bad} fontWeight="600">lane 0</text>
+              <line x1={38} y1={187} x2={78} y2={187} stroke={bad} strokeWidth="1.2" />
+              <text x={120} y={191} fontSize="10" fill={bad}>rejected by LaneAccount: SDKs default to key 0, and work on key 0 is one queue again</text>
+            </g>
 
-          <text x={40} y={226} fontSize="11" fill={ink} fontWeight="600">lane 1</text>
-          {chip(120, 210, 'seq 0', 'ok', 'l1s0')}
-          {chip(172, 210, 'seq 1', 'ok', 'l1s1')}
-          {chip(224, 210, 'seq 2', 'ok', 'l1s2')}
-          {chip(276, 210, 'next 3', 'next', 'l1n')}
-          <text x={340} y={226} fontSize="10" fill={ink} fillOpacity="0.65">three operations landed in order</text>
+            <text x={40} y={226} fontSize="11" fill={ink} fontWeight="600" style={shown(step >= 1)}>lane 1</text>
+            {chip(120, 210, 'seq 0', 'ok', 1, 0)}
+            {chip(172, 210, 'seq 1', 'ok', 1, 300)}
+            {chip(224, 210, 'seq 2', 'ok', 1, 600)}
+            {chip(276, 210, 'next 3', 'next', 1, 900)}
+            <text x={340} y={226} fontSize="10" fill={ink} fillOpacity="0.65" style={shown(step >= 1, 1000)}>three operations landed in order</text>
 
-          <text x={40} y={262} fontSize="11" fill={ink} fontWeight="600">lane 2</text>
-          {chip(120, 246, 'seq 0', 'ok', 'l2s0')}
-          {chip(172, 246, 'seq 1', 'bad', 'l2s1')}
-          {chip(224, 246, 'next 2', 'next', 'l2n')}
-          <text x={340} y={262} fontSize="10" fill={ink} fillOpacity="0.65">seq 1 executed and reverted: it still consumed its sequence</text>
+            <text x={40} y={262} fontSize="11" fill={ink} fontWeight="600" style={shown(step >= 2)}>lane 2</text>
+            {chip(120, 246, 'seq 0', 'ok', 2, 0)}
+            {chip(172, 246, 'seq 1', 'bad', 2, 350)}
+            {chip(224, 246, 'next 2', 'next', 2, 700)}
+            <text x={340} y={262} fontSize="10" fill={ink} fillOpacity="0.65" style={shown(step >= 2, 800)}>seq 1 executed and reverted: it still consumed its sequence</text>
 
-          <text x={40} y={298} fontSize="11" fill={ink} fontWeight="600">lane 3</text>
-          {chip(120, 282, 'next 0', 'next', 'l3n')}
-          <text x={340} y={298} fontSize="10" fill={ink} fillOpacity="0.65">a fresh lane starts at 0 and is valid immediately</text>
+            <text x={40} y={298} fontSize="11" fill={ink} fontWeight="600" style={shown(step >= 3)}>lane 3</text>
+            {chip(120, 282, 'next 0', 'next', 3, 150)}
+            <text x={340} y={298} fontSize="10" fill={ink} fillOpacity="0.65" style={shown(step >= 3, 400)}>a fresh lane starts at 0 and is valid immediately</text>
 
-          <line x1={700} y1={206} x2={700} y2={302} stroke={accent} strokeWidth="1.2" strokeDasharray="4 3" markerStart="url(#lanes-arrow)" markerEnd="url(#lanes-arrow)" />
-          <text x={712} y={250} fontSize="10" fill={accent} fontWeight="600">no ordering between lanes</text>
-          <text x={712} y={264} fontSize="9.5" fill={ink} fillOpacity="0.6">whatever happens on one lane,</text>
-          <text x={712} y={277} fontSize="9.5" fill={ink} fillOpacity="0.6">the others stay valid</text>
+            <g style={shown(step >= 4)}>
+              <line x1={700} y1={206} x2={700} y2={302} stroke={accent} strokeWidth="1.2" strokeDasharray="4 3" markerStart="url(#lanes-arrow)" markerEnd="url(#lanes-arrow)" data-sei-flow={playing && step === 4 ? 'on' : undefined} />
+              <text x={712} y={250} fontSize="10" fill={accent} fontWeight="600">no ordering between lanes</text>
+              <text x={712} y={264} fontSize="9.5" fill={ink} fillOpacity="0.6">whatever happens on one lane,</text>
+              <text x={712} y={277} fontSize="9.5" fill={ink} fillOpacity="0.6">the others stay valid</text>
+            </g>
 
-          <line x1={120} y1={324} x2={200} y2={324} stroke={accent} strokeWidth="1.2" markerEnd="url(#lanes-arrow)" />
-          <text x={210} y={328} fontSize="9.5" fill={accent} fontWeight="600">strictly ordered within a lane, left to right</text>
-        </svg>
+            <g style={shown(step >= 1, 1100)}>
+              <line x1={120} y1={324} x2={200} y2={324} stroke={accent} strokeWidth="1.2" markerEnd="url(#lanes-arrow)" data-sei-flow={playing && step === 1 ? 'on' : undefined} />
+              <text x={210} y={328} fontSize="9.5" fill={accent} fontWeight="600">strictly ordered within a lane, left to right</text>
+            </g>
+          </svg>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0" aria-live={playing ? 'off' : 'polite'}>
+            <div className="text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+              Step {step + 1} of {steps.length}
+            </div>
+            <div className="mt-0.5 text-sm font-semibold text-neutral-900 dark:text-white">{steps[step].title}</div>
+            <p className="m-0 mt-1 text-sm text-neutral-700 dark:text-neutral-300">{steps[step].text}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => go(step - 1)} disabled={step === 0} aria-label="Previous step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === 0)}>
+              Back
+            </button>
+            <button type="button" onClick={togglePlay} aria-label={playing ? 'Pause' : step >= last ? 'Replay from the start' : 'Play'} style={primaryButton}>
+              {playing ? 'Pause' : step >= last ? 'Replay' : 'Play'}
+            </button>
+            <button type="button" onClick={() => go(step + 1)} disabled={step === last} aria-label="Next step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === last)}>
+              Next
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-1.5" role="group" aria-label="Steps">
+          {steps.map((item, i) => (
+            <button
+              key={item.title}
+              type="button"
+              onClick={() => go(i)}
+              aria-label={`Step ${i + 1}: ${item.title}`}
+              aria-current={i === step ? 'step' : undefined}
+              style={{
+                width: i === step ? 22 : 8,
+                height: 8,
+                borderRadius: 9999,
+                backgroundColor: i <= step ? accent : 'rgba(128, 128, 128, 0.35)',
+                transition: reduced ? 'none' : 'width 300ms ease, background-color 300ms ease',
+                cursor: 'pointer'
+              }}
+            />
+          ))}
+        </div>
       </div>
       <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">EntryPoint v0.8 stores a UserOperation nonce as a 192-bit key plus a 64-bit sequence and tracks one sequence per key. Operations on different keys never queue behind each other. Operations on the same key stay sequential. The repository calls a key a lane and forbids lane 0.</div>
     </div>
@@ -319,53 +493,235 @@ export const NonceLaneDelegation = () => {
   const ink = 'currentColor';
   const accent = 'var(--sei-maroon-50)';
   const gold = 'var(--sei-diagram-gold, var(--sei-gold-100))';
+  const hairline = 'rgba(128, 128, 128, 0.25)';
   const box = { fill: ink, fillOpacity: 0.05, stroke: ink, strokeOpacity: 0.35, strokeWidth: 1 };
+
+  const steps = [
+    {
+      title: 'Start from the funded EOA',
+      text: 'The funded account keeps its address, its native SEI balance, its token balances, and its venue approvals. The same private key signs every UserOperation.'
+    },
+    {
+      title: 'Install the delegation designator',
+      text: <>One type-4 transaction writes <code>0xef0100</code> followed by the LaneAccount address into the EOA's code slot. A self-sponsored delegation advances the account's EVM nonce by two. After that, the submission path signs only UserOperations, so the EVM nonce stops moving.</>
+    },
+    {
+      title: 'The EntryPoint calls the account',
+      text: <>The EntryPoint v0.8 singleton at <code>0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108</code> checks the signature, the lane sequence, and the prefund. Then <code>handleOps</code> calls <code>execute(target, value, data)</code> on the EOA.</>
+    },
+    {
+      title: "The EOA runs LaneAccount's code",
+      text: "The EVM runs LaneAccount's code in the EOA's context. LaneAccount inherits the reference Simple7702Account and adds one rule: lane 0 is rejected."
+    },
+    {
+      title: 'The venue sees the funded address',
+      text: <><code>LaneAccount.execute</code> reaches the venue with the funded EOA as <code>msg.sender</code>. <code>tx.origin</code> is the relayer that paid for gas.</>
+    }
+  ];
+  const last = steps.length - 1;
+
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [reduced, setReduced] = useState(false);
+  const rootRef = useRef(null);
+  const playingRef = useRef(false);
+  const auto = useRef({ armed: true, resume: false });
+  playingRef.current = playing;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(query.matches);
+    update();
+    if (!query.addEventListener) return undefined;
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
+    return () => clearTimeout(timer);
+  }, [playing, step]);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry.intersectionRatio >= 0.3) {
+          const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
+          auto.current = { armed: false, resume: false };
+        } else if (!entry.isIntersecting && playingRef.current) {
+          setPlaying(false);
+          auto.current = { armed: false, resume: true };
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const go = (next) => {
+    auto.current = { armed: false, resume: false };
+    setPlaying(false);
+    setStep(Math.max(0, Math.min(last, next)));
+  };
+  const togglePlay = () => {
+    auto.current = { armed: false, resume: false };
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    setStep(step >= last ? 0 : step + 1);
+    setPlaying(true);
+  };
+
+  const ease = 'cubic-bezier(0.4, 0, 0.2, 1)';
+  const ghost = (pending) => ({ opacity: pending ? 1 : 0, transition: reduced ? 'none' : 'opacity 300ms ease' });
+  const slideIn = (visible, dx, dy, delay) => ({
+    opacity: visible ? 1 : 0,
+    transform: visible ? 'translate(0px, 0px)' : `translate(${dx}px, ${dy}px)`,
+    transition: reduced ? 'none' : `transform 500ms ${ease} ${visible ? delay || 0 : 0}ms, opacity 350ms ease ${visible ? delay || 0 : 0}ms`
+  });
+  const flow = (at) => (playing && step === at ? 'on' : undefined);
+
+  const primaryButton = {
+    backgroundColor: 'var(--sei-maroon-100)',
+    color: '#ffffff',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 14px',
+    borderRadius: '6px',
+    minWidth: '76px',
+    cursor: 'pointer'
+  };
+  const secondaryButton = (disabled) => ({
+    backgroundColor: 'rgba(128, 128, 128, 0.14)',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 12px',
+    borderRadius: '6px',
+    opacity: disabled ? 0.4 : 1,
+    cursor: disabled ? 'default' : 'pointer'
+  });
+
   return (
-    <div className="not-prose w-full my-5">
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
-        <svg viewBox="0 0 880 350" role="img" aria-label="EIP-7702 installs a delegation designator in the funded EOA's code slot so the EntryPoint can execute LaneAccount logic at the same address" style={{ width: '100%', minWidth: 620, height: 'auto', display: 'block' }}>
-          <defs>
-            <marker id="delegation-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
-            </marker>
-            <marker id="delegation-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={accent} />
-            </marker>
-          </defs>
+    <div ref={rootRef} className="not-prose w-full my-5">
+      <div className="rounded-xl border p-4 text-neutral-800 dark:text-neutral-200" style={{ borderColor: hairline, backgroundColor: 'rgba(128, 128, 128, 0.05)' }}>
+        <div className="overflow-x-auto">
+          <svg viewBox="0 0 880 350" role="img" aria-label="EIP-7702 installs a delegation designator in the funded EOA's code slot, so the EntryPoint can execute LaneAccount logic at the same address and the venue sees the funded EOA as msg.sender" style={{ width: '100%', minWidth: 620, height: 'auto', display: 'block' }}>
+            <defs>
+              <marker id="delegation-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
+              </marker>
+              <marker id="delegation-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={accent} />
+              </marker>
+            </defs>
+            <g fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3">
+              <rect x={56} y={180} width={298} height={58} rx={6} style={ghost(step < 1)} />
+              <rect x={530} y={40} width={310} height={78} rx={9} style={ghost(step < 2)} />
+              <rect x={530} y={168} width={310} height={88} rx={9} style={ghost(step < 3)} />
+              <rect x={90} y={298} width={230} height={40} rx={7} style={ghost(step < 4)} />
+            </g>
 
-          <rect x={40} y={40} width={330} height={216} rx={9} {...box} stroke={accent} strokeOpacity="0.9" strokeWidth="1.3" />
-          <text x={205} y={64} fontSize="13" fontWeight="600" textAnchor="middle" fill={ink}>Funded EOA, same address</text>
-          <text x={60} y={92} fontSize="10.5" fill={ink} fillOpacity="0.8">same native SEI balance</text>
-          <text x={60} y={110} fontSize="10.5" fill={ink} fillOpacity="0.8">same token balances and venue approvals</text>
-          <text x={60} y={128} fontSize="10.5" fill={ink} fillOpacity="0.8">same private key signs every UserOperation</text>
-          <text x={60} y={146} fontSize="10.5" fill={ink} fillOpacity="0.8">EVM nonce: a self-sponsored delegation spends two,</text>
-          <text x={60} y={161} fontSize="10.5" fill={ink} fillOpacity="0.8">then it is frozen on the submission path</text>
-          <rect x={56} y={180} width={298} height={58} rx={6} fill={accent} fillOpacity="0.12" stroke={accent} strokeWidth="1" />
-          <text x={68} y={198} fontSize="9.5" fill={accent} fontWeight="600">code slot (delegation designator)</text>
-          <text x={68} y={220} fontSize="11" fill={ink} fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">0xef0100 || LaneAccount address</text>
+            <rect x={40} y={40} width={330} height={216} rx={9} {...box} stroke={accent} strokeOpacity="0.9" strokeWidth="1.3" />
+            <text x={205} y={64} fontSize="13" fontWeight="600" textAnchor="middle" fill={ink}>Funded EOA, same address</text>
+            <text x={60} y={92} fontSize="10.5" fill={ink} fillOpacity="0.8">same native SEI balance</text>
+            <text x={60} y={110} fontSize="10.5" fill={ink} fillOpacity="0.8">same token balances and venue approvals</text>
+            <text x={60} y={128} fontSize="10.5" fill={ink} fillOpacity="0.8">same private key signs every UserOperation</text>
+            <text x={60} y={146} fontSize="10.5" fill={ink} fillOpacity="0.8">EVM nonce: a self-sponsored delegation spends two,</text>
+            <text x={60} y={161} fontSize="10.5" fill={ink} fillOpacity="0.8">then it is frozen on the submission path</text>
+            <g style={slideIn(step >= 1, 0, 10)}>
+              <rect x={56} y={180} width={298} height={58} rx={6} fill={accent} fillOpacity="0.12" stroke={accent} strokeWidth="1" />
+              <text x={68} y={198} fontSize="9.5" fill={accent} fontWeight="600">code slot (delegation designator)</text>
+              <text x={68} y={220} fontSize="11" fill={ink} fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">0xef0100 || LaneAccount address</text>
+            </g>
 
-          <rect x={530} y={40} width={310} height={78} rx={9} {...box} />
-          <text x={685} y={62} fontSize="12.5" fontWeight="600" textAnchor="middle" fill={ink}>EntryPoint v0.8 singleton</text>
-          <text x={685} y={80} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.7" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108</text>
-          <text x={685} y={100} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">checks signature, lane sequence, and prefund</text>
-          <line x1={528} y1={79} x2={374} y2={79} stroke={ink} strokeOpacity="0.55" strokeWidth="1.3" markerEnd="url(#delegation-arrow)" />
-          <text x={451} y={70} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">handleOps calls</text>
-          <text x={451} y={92} fontSize="8.5" textAnchor="middle" fill={ink} fillOpacity="0.75" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">execute(target, value, data)</text>
+            <g style={slideIn(step >= 2, 12, 0)}>
+              <rect x={530} y={40} width={310} height={78} rx={9} {...box} />
+              <text x={685} y={62} fontSize="12.5" fontWeight="600" textAnchor="middle" fill={ink}>EntryPoint v0.8 singleton</text>
+              <text x={685} y={80} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.7" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108</text>
+              <text x={685} y={100} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">checks signature, lane sequence, and prefund</text>
+            </g>
+            <g style={slideIn(step >= 2, 12, 0, 300)}>
+              <line x1={528} y1={79} x2={374} y2={79} stroke={ink} strokeOpacity="0.55" strokeWidth="1.3" markerEnd="url(#delegation-arrow)" data-sei-flow={flow(2)} />
+              <text x={451} y={70} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">handleOps calls</text>
+              <text x={451} y={92} fontSize="8.5" textAnchor="middle" fill={ink} fillOpacity="0.75" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">execute(target, value, data)</text>
+            </g>
 
-          <rect x={530} y={168} width={310} height={88} rx={9} fill={accent} fillOpacity="0.08" stroke={accent} strokeWidth="1.2" />
-          <text x={685} y={191} fontSize="12.5" fontWeight="600" textAnchor="middle" fill={ink}>LaneAccount implementation</text>
-          <text x={685} y={210} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.75">inherits the reference Simple7702Account</text>
-          <text x={685} y={226} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.75">adds one rule: lane 0 is rejected</text>
-          <text x={685} y={242} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.75">ADMIN_LANE = max uint192 for ordered admin calls</text>
-          <line x1={356} y1={209} x2={526} y2={209} stroke={accent} strokeWidth="1.3" markerEnd="url(#delegation-accent)" />
-          <text x={441} y={202} fontSize="9.5" textAnchor="middle" fill={accent} fontWeight="600">runs this code</text>
+            <g style={slideIn(step >= 3, 12, 0, 250)}>
+              <rect x={530} y={168} width={310} height={88} rx={9} fill={accent} fillOpacity="0.08" stroke={accent} strokeWidth="1.2" />
+              <text x={685} y={191} fontSize="12.5" fontWeight="600" textAnchor="middle" fill={ink}>LaneAccount implementation</text>
+              <text x={685} y={210} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.75">inherits the reference Simple7702Account</text>
+              <text x={685} y={226} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.75">adds one rule: lane 0 is rejected</text>
+              <text x={685} y={242} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.75">ADMIN_LANE = max uint192 for ordered admin calls</text>
+            </g>
+            <g style={slideIn(step >= 3, -12, 0)}>
+              <line x1={356} y1={209} x2={526} y2={209} stroke={accent} strokeWidth="1.3" markerEnd="url(#delegation-accent)" data-sei-flow={flow(3)} />
+              <text x={441} y={202} fontSize="9.5" textAnchor="middle" fill={accent} fontWeight="600">runs this code</text>
+            </g>
 
-          <line x1={205} y1={258} x2={205} y2={296} stroke={ink} strokeOpacity="0.55" strokeWidth="1.3" markerEnd="url(#delegation-arrow)" />
-          <rect x={90} y={298} width={230} height={40} rx={7} fill={gold} fillOpacity="0.25" stroke={gold} strokeWidth="1.1" />
-          <text x={205} y={323} fontSize="12" fontWeight="600" textAnchor="middle" fill={ink}>venue contract</text>
-          <text x={340} y={312} fontSize="10" fill={ink} fillOpacity="0.8">msg.sender = the funded EOA, not a proxy</text>
-          <text x={340} y={328} fontSize="10" fill={ink} fillOpacity="0.8">tx.origin = the gas-paying relayer</text>
-        </svg>
+            <g style={slideIn(step >= 4, 0, -10)}>
+              <line x1={205} y1={258} x2={205} y2={296} stroke={ink} strokeOpacity="0.55" strokeWidth="1.3" markerEnd="url(#delegation-arrow)" data-sei-flow={flow(4)} />
+              <rect x={90} y={298} width={230} height={40} rx={7} fill={gold} fillOpacity="0.25" stroke={gold} strokeWidth="1.1" />
+              <text x={205} y={323} fontSize="12" fontWeight="600" textAnchor="middle" fill={ink}>venue contract</text>
+            </g>
+            <g style={slideIn(step >= 4, -10, 0, 350)}>
+              <text x={340} y={312} fontSize="10" fill={ink} fillOpacity="0.8">msg.sender = the funded EOA, not a proxy</text>
+              <text x={340} y={328} fontSize="10" fill={ink} fillOpacity="0.8">tx.origin = the gas-paying relayer</text>
+            </g>
+          </svg>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0" aria-live={playing ? 'off' : 'polite'}>
+            <div className="text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+              Step {step + 1} of {steps.length}
+            </div>
+            <div className="mt-0.5 text-sm font-semibold text-neutral-900 dark:text-white">{steps[step].title}</div>
+            <p className="m-0 mt-1 text-sm text-neutral-700 dark:text-neutral-300">{steps[step].text}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => go(step - 1)} disabled={step === 0} aria-label="Previous step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === 0)}>
+              Back
+            </button>
+            <button type="button" onClick={togglePlay} aria-label={playing ? 'Pause' : step >= last ? 'Replay from the start' : 'Play'} style={primaryButton}>
+              {playing ? 'Pause' : step >= last ? 'Replay' : 'Play'}
+            </button>
+            <button type="button" onClick={() => go(step + 1)} disabled={step === last} aria-label="Next step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === last)}>
+              Next
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-1.5" role="group" aria-label="Steps">
+          {steps.map((item, i) => (
+            <button
+              key={item.title}
+              type="button"
+              onClick={() => go(i)}
+              aria-label={`Step ${i + 1}: ${item.title}`}
+              aria-current={i === step ? 'step' : undefined}
+              style={{
+                width: i === step ? 22 : 8,
+                height: 8,
+                borderRadius: 9999,
+                backgroundColor: i <= step ? accent : 'rgba(128, 128, 128, 0.35)',
+                transition: reduced ? 'none' : 'width 300ms ease, background-color 300ms ease',
+                cursor: 'pointer'
+              }}
+            />
+          ))}
+        </div>
       </div>
       <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">One type-4 transaction writes the designator into the EOA's code slot. The address, balances, and approvals do not move. When the EntryPoint calls the account, the EVM runs LaneAccount's code in the EOA's context, so the venue sees the funded address as msg.sender.</div>
     </div>
@@ -376,62 +732,247 @@ export const NonceLanePipeline = () => {
   const ink = 'currentColor';
   const accent = 'var(--sei-maroon-50)';
   const gold = 'var(--sei-diagram-gold, var(--sei-gold-100))';
+  const hairline = 'rgba(128, 128, 128, 0.25)';
   const box = { fill: ink, fillOpacity: 0.05, stroke: ink, strokeOpacity: 0.35, strokeWidth: 1 };
   const relayers = ['relayer 0', 'relayer 1', 'relayer 2', 'relayer N'];
+
+  const steps = [
+    {
+      title: 'Sign one operation per lane',
+      text: "The funded EOA, delegated to LaneAccount, signs one UserOperation per lane over an EIP-712 digest. The signing path reads no nonces, and the account's EVM nonce does not move."
+    },
+    {
+      title: 'Queue the signed operations',
+      text: <>Signed operations go into an in-process FIFO, not a mempool. A bundle takes up to <code>MAX_OPS_PER_BUNDLE</code> operations, never two from the same lane. The ERC-7562 cap of four pending operations per sender does not apply.</>
+    },
+    {
+      title: 'Relayers wrap the bundles',
+      text: <>Each gas-only relayer wraps a bundle in an <code>EntryPoint.handleOps</code> transaction and pays for it. A relayer has its own sequential EVM nonce and keeps one outer transaction in flight.</>
+    },
+    {
+      title: 'The EntryPoint validates and executes',
+      text: <><code>handleOps</code> validates every operation, executes each one, and refunds gas to the relayer.</>
+    },
+    {
+      title: 'The venue sees the funded EOA',
+      text: <>Each operation reaches the venue through <code>LaneAccount.execute</code>, with the funded EOA as <code>msg.sender</code>.</>
+    },
+    {
+      title: 'The queue moved away from the funds',
+      text: "The sequential constraint now sits with the relayers, which hold only gas. A relayer key can lose its own gas balance, but it cannot create a valid operation without the funded account's signature."
+    }
+  ];
+  const last = steps.length - 1;
+
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [reduced, setReduced] = useState(false);
+  const rootRef = useRef(null);
+  const playingRef = useRef(false);
+  const auto = useRef({ armed: true, resume: false });
+  playingRef.current = playing;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(query.matches);
+    update();
+    if (!query.addEventListener) return undefined;
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
+    return () => clearTimeout(timer);
+  }, [playing, step]);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry.intersectionRatio >= 0.3) {
+          const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
+          auto.current = { armed: false, resume: false };
+        } else if (!entry.isIntersecting && playingRef.current) {
+          setPlaying(false);
+          auto.current = { armed: false, resume: true };
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const go = (next) => {
+    auto.current = { armed: false, resume: false };
+    setPlaying(false);
+    setStep(Math.max(0, Math.min(last, next)));
+  };
+  const togglePlay = () => {
+    auto.current = { armed: false, resume: false };
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    setStep(step >= last ? 0 : step + 1);
+    setPlaying(true);
+  };
+
+  const ease = 'cubic-bezier(0.4, 0, 0.2, 1)';
+  const shown = (visible, delay) => ({ opacity: visible ? 1 : 0, transition: reduced ? 'none' : `opacity 400ms ease ${visible ? delay || 0 : 0}ms` });
+  const ghost = (pending) => ({ opacity: pending ? 1 : 0, transition: reduced ? 'none' : 'opacity 300ms ease' });
+  const slideIn = (visible, delay) => ({
+    opacity: visible ? 1 : 0,
+    transform: visible ? 'translate(0px, 0px)' : 'translate(-10px, 0px)',
+    transition: reduced ? 'none' : `transform 500ms ${ease} ${visible ? delay || 0 : 0}ms, opacity 350ms ease ${visible ? delay || 0 : 0}ms`
+  });
+  const flow = (at) => (playing && step === at ? 'on' : undefined);
+
+  const primaryButton = {
+    backgroundColor: 'var(--sei-maroon-100)',
+    color: '#ffffff',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 14px',
+    borderRadius: '6px',
+    minWidth: '76px',
+    cursor: 'pointer'
+  };
+  const secondaryButton = (disabled) => ({
+    backgroundColor: 'rgba(128, 128, 128, 0.14)',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 12px',
+    borderRadius: '6px',
+    opacity: disabled ? 0.4 : 1,
+    cursor: disabled ? 'default' : 'pointer'
+  });
+
   return (
-    <div className="not-prose w-full my-5">
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
-        <svg viewBox="0 0 900 340" role="img" aria-label="Submission pipeline: the funded account signs UserOperations into an in-process bundling queue, gas-only relayers wrap bundles in handleOps transactions, and the EntryPoint executes them through LaneAccount at the venue" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
-          <defs>
-            <marker id="pipeline-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
-            </marker>
-          </defs>
+    <div ref={rootRef} className="not-prose w-full my-5">
+      <div className="rounded-xl border p-4 text-neutral-800 dark:text-neutral-200" style={{ borderColor: hairline, backgroundColor: 'rgba(128, 128, 128, 0.05)' }}>
+        <div className="overflow-x-auto">
+          <svg viewBox="0 0 900 340" role="img" aria-label="Submission pipeline: the funded account signs UserOperations into an in-process bundling queue, gas-only relayers wrap bundles in handleOps transactions, and the EntryPoint executes them through LaneAccount at the venue" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
+            <defs>
+              <marker id="pipeline-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
+              </marker>
+            </defs>
+            <g fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3">
+              <rect x={250} y={110} width={170} height={124} rx={9} style={ghost(step < 1)} />
+              {relayers.map((r, i) => (
+                <rect key={'ghost' + r} x={490} y={40 + i * 72} width={150} height={48} rx={7} style={ghost(step < 2)} />
+              ))}
+              <rect x={690} y={126} width={190} height={92} rx={9} style={ghost(step < 3)} />
+              <rect x={690} y={258} width={190} height={56} rx={9} style={ghost(step < 4)} />
+            </g>
 
-          <line x1={450} y1={18} x2={450} y2={322} stroke={accent} strokeWidth="1.3" strokeDasharray="6 4" />
-          <text x={440} y={14} fontSize="10" textAnchor="end" fill={accent} fontWeight="600">holds the funds, signs intents</text>
-          <text x={460} y={14} fontSize="10" fill={accent} fontWeight="600">holds gas only, cannot forge an operation</text>
+            <g style={shown(step >= 5)}>
+              <line x1={450} y1={18} x2={450} y2={322} stroke={accent} strokeWidth="1.3" strokeDasharray="6 4" />
+              <text x={440} y={14} fontSize="10" textAnchor="end" fill={accent} fontWeight="600">holds the funds, signs intents</text>
+              <text x={460} y={14} fontSize="10" fill={accent} fontWeight="600">holds gas only, cannot forge an operation</text>
+            </g>
 
-          <rect x={30} y={110} width={180} height={124} rx={9} fill={accent} fillOpacity="0.1" stroke={accent} strokeWidth="1.3" />
-          <text x={120} y={134} fontSize="12.5" fontWeight="600" textAnchor="middle" fill={ink}>Funded EOA</text>
-          <text x={120} y={154} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">delegated to LaneAccount</text>
-          <text x={120} y={170} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">signs one UserOperation per lane</text>
-          <text x={120} y={186} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">EIP-712 digest, no nonce RPCs</text>
-          <text x={120} y={210} fontSize="10" textAnchor="middle" fill={accent} fontWeight="600">EVM nonce does not move</text>
-          <line x1={212} y1={172} x2={246} y2={172} stroke={ink} strokeOpacity="0.5" strokeWidth="1.3" markerEnd="url(#pipeline-arrow)" />
+            <rect x={30} y={110} width={180} height={124} rx={9} fill={accent} fillOpacity="0.1" stroke={accent} strokeWidth="1.3" />
+            <text x={120} y={134} fontSize="12.5" fontWeight="600" textAnchor="middle" fill={ink}>Funded EOA</text>
+            <text x={120} y={154} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">delegated to LaneAccount</text>
+            <text x={120} y={170} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">signs one UserOperation per lane</text>
+            <text x={120} y={186} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">EIP-712 digest, no nonce RPCs</text>
+            <text x={120} y={210} fontSize="10" textAnchor="middle" fill={accent} fontWeight="600">EVM nonce does not move</text>
 
-          <rect x={250} y={110} width={170} height={124} rx={9} {...box} />
-          <text x={335} y={134} fontSize="12.5" fontWeight="600" textAnchor="middle" fill={ink}>Bundling queue</text>
-          <text x={335} y={154} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">in-process FIFO of signed ops</text>
-          <text x={335} y={170} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">one op per lane per bundle</text>
-          <text x={335} y={186} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">no ERC-7562 4-op sender cap</text>
-          <text x={335} y={210} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">bundles ≤ MAX_OPS_PER_BUNDLE</text>
+            <g style={slideIn(step >= 1)}>
+              <line x1={212} y1={172} x2={246} y2={172} stroke={ink} strokeOpacity="0.5" strokeWidth="1.3" markerEnd="url(#pipeline-arrow)" data-sei-flow={flow(1)} />
+              <rect x={250} y={110} width={170} height={124} rx={9} {...box} />
+              <text x={335} y={134} fontSize="12.5" fontWeight="600" textAnchor="middle" fill={ink}>Bundling queue</text>
+              <text x={335} y={154} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">in-process FIFO of signed ops</text>
+              <text x={335} y={170} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">one op per lane per bundle</text>
+              <text x={335} y={186} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">no ERC-7562 4-op sender cap</text>
+              <text x={335} y={210} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">bundles ≤ MAX_OPS_PER_BUNDLE</text>
+            </g>
 
-          {relayers.map((r, i) => {
-            const y = 40 + i * 72;
-            return (
-              <g key={r}>
-                <path d={`M 422 172 C 460 172, 470 ${y + 24}, 486 ${y + 24}`} fill="none" stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#pipeline-arrow)" />
-                <rect x={490} y={y} width={150} height={48} rx={7} {...box} />
-                <text x={565} y={y + 19} fontSize="11.5" fontWeight="600" textAnchor="middle" fill={ink}>{r}</text>
-                <text x={565} y={y + 35} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">own sequential nonce, 1 tx in flight</text>
-                <path d={`M 642 ${y + 24} C 660 ${y + 24}, 664 172, 686 172`} fill="none" stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#pipeline-arrow)" />
-              </g>
-            );
-          })}
-          <text x={565} y={334} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">the sequential constraint moved here, away from the funds</text>
+            {relayers.map((r, i) => {
+              const y = 40 + i * 72;
+              return (
+                <g key={r}>
+                  <g style={slideIn(step >= 2, i * 180)}>
+                    <path d={`M 422 172 C 460 172, 470 ${y + 24}, 486 ${y + 24}`} fill="none" stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#pipeline-arrow)" data-sei-flow={flow(2)} />
+                    <rect x={490} y={y} width={150} height={48} rx={7} {...box} />
+                    <text x={565} y={y + 19} fontSize="11.5" fontWeight="600" textAnchor="middle" fill={ink}>{r}</text>
+                    <text x={565} y={y + 35} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">own sequential nonce, 1 tx in flight</text>
+                  </g>
+                  <path d={`M 642 ${y + 24} C 660 ${y + 24}, 664 172, 686 172`} fill="none" stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#pipeline-arrow)" style={shown(step >= 3, i * 120)} data-sei-flow={flow(3)} />
+                </g>
+              );
+            })}
+            <text x={565} y={334} fontSize="9.5" textAnchor="middle" fill={step >= 5 ? accent : ink} fillOpacity={step >= 5 ? 1 : 0.6} fontWeight={step >= 5 ? '600' : '400'} style={shown(step >= 2, 800)}>the sequential constraint moved here, away from the funds</text>
 
-          <rect x={690} y={126} width={190} height={92} rx={9} {...box} stroke={accent} strokeOpacity="0.9" strokeWidth="1.3" />
-          <text x={785} y={149} fontSize="12.5" fontWeight="600" textAnchor="middle" fill={ink}>EntryPoint v0.8</text>
-          <text x={785} y={168} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">handleOps(ops[], relayer)</text>
-          <text x={785} y={185} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">validates every op, then executes</text>
-          <text x={785} y={201} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">each one, refunds gas to the relayer</text>
-          <line x1={785} y1={220} x2={785} y2={254} stroke={ink} strokeOpacity="0.55" strokeWidth="1.3" markerEnd="url(#pipeline-arrow)" />
+            <g style={slideIn(step >= 3, 450)}>
+              <rect x={690} y={126} width={190} height={92} rx={9} {...box} stroke={accent} strokeOpacity="0.9" strokeWidth="1.3" />
+              <text x={785} y={149} fontSize="12.5" fontWeight="600" textAnchor="middle" fill={ink}>EntryPoint v0.8</text>
+              <text x={785} y={168} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">handleOps(ops[], relayer)</text>
+              <text x={785} y={185} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">validates every op, then executes</text>
+              <text x={785} y={201} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.8">each one, refunds gas to the relayer</text>
+            </g>
 
-          <rect x={690} y={258} width={190} height={56} rx={9} fill={gold} fillOpacity="0.25" stroke={gold} strokeWidth="1.1" />
-          <text x={785} y={281} fontSize="11.5" fontWeight="600" textAnchor="middle" fill={ink}>LaneAccount.execute → venue</text>
-          <text x={785} y={299} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">msg.sender is the funded EOA</text>
-        </svg>
+            <g style={slideIn(step >= 4)}>
+              <line x1={785} y1={220} x2={785} y2={254} stroke={ink} strokeOpacity="0.55" strokeWidth="1.3" markerEnd="url(#pipeline-arrow)" data-sei-flow={flow(4)} />
+              <rect x={690} y={258} width={190} height={56} rx={9} fill={gold} fillOpacity="0.25" stroke={gold} strokeWidth="1.1" />
+              <text x={785} y={281} fontSize="11.5" fontWeight="600" textAnchor="middle" fill={ink}>LaneAccount.execute → venue</text>
+              <text x={785} y={299} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">msg.sender is the funded EOA</text>
+            </g>
+          </svg>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0" aria-live={playing ? 'off' : 'polite'}>
+            <div className="text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+              Step {step + 1} of {steps.length}
+            </div>
+            <div className="mt-0.5 text-sm font-semibold text-neutral-900 dark:text-white">{steps[step].title}</div>
+            <p className="m-0 mt-1 text-sm text-neutral-700 dark:text-neutral-300">{steps[step].text}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => go(step - 1)} disabled={step === 0} aria-label="Previous step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === 0)}>
+              Back
+            </button>
+            <button type="button" onClick={togglePlay} aria-label={playing ? 'Pause' : step >= last ? 'Replay from the start' : 'Play'} style={primaryButton}>
+              {playing ? 'Pause' : step >= last ? 'Replay' : 'Play'}
+            </button>
+            <button type="button" onClick={() => go(step + 1)} disabled={step === last} aria-label="Next step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === last)}>
+              Next
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-1.5" role="group" aria-label="Steps">
+          {steps.map((item, i) => (
+            <button
+              key={item.title}
+              type="button"
+              onClick={() => go(i)}
+              aria-label={`Step ${i + 1}: ${item.title}`}
+              aria-current={i === step ? 'step' : undefined}
+              style={{
+                width: i === step ? 22 : 8,
+                height: 8,
+                borderRadius: 9999,
+                backgroundColor: i <= step ? accent : 'rgba(128, 128, 128, 0.35)',
+                transition: reduced ? 'none' : 'width 300ms ease, background-color 300ms ease',
+                cursor: 'pointer'
+              }}
+            />
+          ))}
+        </div>
       </div>
       <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">UserOperations are not transactions. Gas-only relayers wrap each bundle in an EntryPoint.handleOps transaction and pay for it. Each relayer still has one sequential EVM nonce, but a relayer key can only lose its own gas. It cannot create a valid operation without the funded account's signature.</div>
     </div>
@@ -713,50 +1254,215 @@ export const NonceLaneBundleLifecycle = () => {
 
 export const NonceLaneFailureIsolation = () => {
   const ink = 'currentColor';
+  const accent = 'var(--sei-maroon-50)';
   const ok = 'var(--sei-diagram-ok, #1a7a00)';
   const bad = 'var(--sei-diagram-error, #c20a00)';
   const warn = 'var(--sei-diagram-warning, #b45309)';
-  const lane = (x, y, label, sub, c, dashed, key) => (
-    <g key={key}>
-      <rect x={x} y={y} width={86} height={62} rx={7} fill={c} fillOpacity={dashed ? 0.04 : 0.14} stroke={c} strokeOpacity={dashed ? 0.6 : 0.95} strokeWidth="1.2" strokeDasharray={dashed ? '4 3' : undefined} />
-      <text x={x + 43} y={y + 24} fontSize="11" fontWeight="600" textAnchor="middle" fill={ink}>{label}</text>
-      <text x={x + 43} y={y + 42} fontSize="9.5" textAnchor="middle" fill={c}>{sub}</text>
+  const hairline = 'rgba(128, 128, 128, 0.25)';
+
+  const steps = [
+    {
+      title: 'An execution revert stays in its lane',
+      text: 'The EntryPoint treats an account execution failure as a per-operation result. Lane 30 emits a failed UserOperationEvent and pays gas, all four lane sequences advance, and the bundle continues.'
+    },
+    {
+      title: 'A validation failure reverts the bundle',
+      text: 'A bad signature, a stale sequence, or an insufficient prefund fails before anything executes. The whole handleOps transaction reverts, and nothing in it is consumed. Every bundle is simulated before broadcast, so this is normally caught for free.'
+    },
+    {
+      title: 'A dropped bundle costs nothing',
+      text: 'A signed operation whose outer transaction was dropped, evicted, or never broadcast leaves its lane sequence untouched. Neighboring lanes stay valid, and the journal requeues the operation.'
+    }
+  ];
+  const last = steps.length - 1;
+
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [reduced, setReduced] = useState(false);
+  const rootRef = useRef(null);
+  const playingRef = useRef(false);
+  const auto = useRef({ armed: true, resume: false });
+  playingRef.current = playing;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(query.matches);
+    update();
+    if (!query.addEventListener) return undefined;
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
+    return () => clearTimeout(timer);
+  }, [playing, step]);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry.intersectionRatio >= 0.3) {
+          const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
+          auto.current = { armed: false, resume: false };
+        } else if (!entry.isIntersecting && playingRef.current) {
+          setPlaying(false);
+          auto.current = { armed: false, resume: true };
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const go = (next) => {
+    auto.current = { armed: false, resume: false };
+    setPlaying(false);
+    setStep(Math.max(0, Math.min(last, next)));
+  };
+  const togglePlay = () => {
+    auto.current = { armed: false, resume: false };
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    setStep(step >= last ? 0 : step + 1);
+    setPlaying(true);
+  };
+
+  const ease = 'cubic-bezier(0.4, 0, 0.2, 1)';
+  const shown = (visible, delay) => ({ opacity: visible ? 1 : 0, transition: reduced ? 'none' : `opacity 400ms ease ${visible ? delay || 0 : 0}ms` });
+  const ghost = (pending) => ({ opacity: pending ? 1 : 0, transition: reduced ? 'none' : 'opacity 300ms ease' });
+  const rise = (visible, delay) => ({
+    opacity: visible ? 1 : 0,
+    transform: visible ? 'translate(0px, 0px)' : 'translate(0px, 8px)',
+    transition: reduced ? 'none' : `transform 500ms ${ease} ${visible ? delay || 0 : 0}ms, opacity 350ms ease ${visible ? delay || 0 : 0}ms`
+  });
+  const lane = (x, y, label, sub, c, dashed, at, delay) => (
+    <g key={label + x}>
+      <rect x={x} y={y} width={86} height={62} rx={7} fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3" style={ghost(step < at)} />
+      <g style={rise(step >= at, delay)}>
+        <rect x={x} y={y} width={86} height={62} rx={7} fill={c} fillOpacity={dashed ? 0.04 : 0.14} stroke={c} strokeOpacity={dashed ? 0.6 : 0.95} strokeWidth="1.2" strokeDasharray={dashed ? '4 3' : undefined} />
+        <text x={x + 43} y={y + 24} fontSize="11" fontWeight="600" textAnchor="middle" fill={ink}>{label}</text>
+        <text x={x + 43} y={y + 42} fontSize="9.5" textAnchor="middle" fill={c}>{sub}</text>
+      </g>
     </g>
   );
+
+  const primaryButton = {
+    backgroundColor: 'var(--sei-maroon-100)',
+    color: '#ffffff',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 14px',
+    borderRadius: '6px',
+    minWidth: '76px',
+    cursor: 'pointer'
+  };
+  const secondaryButton = (disabled) => ({
+    backgroundColor: 'rgba(128, 128, 128, 0.14)',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 12px',
+    borderRadius: '6px',
+    opacity: disabled ? 0.4 : 1,
+    cursor: disabled ? 'default' : 'pointer'
+  });
+
   return (
-    <div className="not-prose w-full my-5">
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
-        <svg viewBox="0 0 900 320" role="img" aria-label="Execution reverts are isolated to one lane inside a bundle. Validation failures revert the whole bundle without consuming anything. Never-submitted operations consume nothing" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
-          <text x={30} y={28} fontSize="13" fontWeight="600" fill={ink}>Execution revert: isolated to its lane</text>
-          <rect x={30} y={44} width={400} height={118} rx={9} fill="none" stroke={ink} strokeOpacity="0.35" strokeWidth="1" strokeDasharray="5 4" />
-          <text x={230} y={60} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">one handleOps transaction, one block</text>
-          {lane(46, 70, 'lane 29', 'filled', ok, false, 'a29')}
-          {lane(142, 70, 'lane 30', 'reverted', bad, false, 'a30')}
-          {lane(238, 70, 'lane 31', 'filled', ok, false, 'a31')}
-          {lane(334, 70, 'lane 32', 'filled', ok, false, 'a32')}
-          <text x={230} y={152} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">all four sequences advance; lane 30 emits a failed UserOperationEvent and pays gas</text>
-          <text x={30} y={186} fontSize="10" fill={ink} fillOpacity="0.75">the EntryPoint treats an account call failure as a per-operation result</text>
-          <text x={30} y={202} fontSize="10" fill={ink} fillOpacity="0.75">and continues with the next operation in the bundle</text>
+    <div ref={rootRef} className="not-prose w-full my-5">
+      <div className="rounded-xl border p-4 text-neutral-800 dark:text-neutral-200" style={{ borderColor: hairline, backgroundColor: 'rgba(128, 128, 128, 0.05)' }}>
+        <div className="overflow-x-auto">
+          <svg viewBox="0 0 900 320" role="img" aria-label="Execution reverts are isolated to one lane inside a bundle. Validation failures revert the whole bundle without consuming anything. Never-submitted operations consume nothing" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
+            <text x={30} y={28} fontSize="13" fontWeight="600" fill={ink}>Execution revert: isolated to its lane</text>
+            <rect x={30} y={44} width={400} height={118} rx={9} fill="none" stroke={ink} strokeOpacity="0.35" strokeWidth="1" strokeDasharray="5 4" />
+            <text x={230} y={60} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">one handleOps transaction, one block</text>
+            {lane(46, 70, 'lane 29', 'filled', ok, false, 0, 0)}
+            {lane(142, 70, 'lane 30', 'reverted', bad, false, 0, 0)}
+            {lane(238, 70, 'lane 31', 'filled', ok, false, 0, 0)}
+            {lane(334, 70, 'lane 32', 'filled', ok, false, 0, 0)}
+            <text x={230} y={152} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">all four sequences advance; lane 30 emits a failed UserOperationEvent and pays gas</text>
+            <text x={30} y={186} fontSize="10" fill={ink} fillOpacity="0.75">the EntryPoint treats an account call failure as a per-operation result</text>
+            <text x={30} y={202} fontSize="10" fill={ink} fillOpacity="0.75">and continues with the next operation in the bundle</text>
 
-          <line x1={450} y1={20} x2={450} y2={210} stroke={ink} strokeOpacity="0.15" strokeWidth="1" />
+            <line x1={450} y1={20} x2={450} y2={210} stroke={ink} strokeOpacity="0.15" strokeWidth="1" />
 
-          <text x={470} y={28} fontSize="13" fontWeight="600" fill={ink}>Validation failure: the whole bundle</text>
-          <rect x={470} y={44} width={400} height={118} rx={9} fill="none" stroke={bad} strokeOpacity="0.6" strokeWidth="1" strokeDasharray="5 4" />
-          <text x={670} y={60} fontSize="9.5" textAnchor="middle" fill={bad} fillOpacity="0.9">handleOps reverts, nothing in it is consumed</text>
-          {lane(486, 70, 'lane 29', 'not consumed', ink, true, 'b29')}
-          {lane(582, 70, 'lane 30', 'AA25 stale seq', bad, false, 'b30')}
-          {lane(678, 70, 'lane 31', 'not consumed', ink, true, 'b31')}
-          {lane(774, 70, 'lane 32', 'not consumed', ink, true, 'b32')}
-          <text x={670} y={152} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">bad signature, stale sequence, or insufficient prefund fails before any execution</text>
-          <text x={470} y={186} fontSize="10" fill={ink} fillOpacity="0.75">every bundle is simulated before broadcast, so this is normally caught</text>
-          <text x={470} y={202} fontSize="10" fill={ink} fillOpacity="0.75">for free; MAX_OPS_PER_BUNDLE sets the size of this failure domain</text>
+            <g style={shown(step >= 1)}>
+              <text x={470} y={28} fontSize="13" fontWeight="600" fill={ink}>Validation failure: the whole bundle</text>
+              <rect x={470} y={44} width={400} height={118} rx={9} fill="none" stroke={bad} strokeOpacity="0.6" strokeWidth="1" strokeDasharray="5 4" />
+              <text x={670} y={60} fontSize="9.5" textAnchor="middle" fill={bad} fillOpacity="0.9">handleOps reverts, nothing in it is consumed</text>
+            </g>
+            {lane(582, 70, 'lane 30', 'AA25 stale seq', bad, false, 1, 150)}
+            {lane(486, 70, 'lane 29', 'not consumed', ink, true, 1, 550)}
+            {lane(678, 70, 'lane 31', 'not consumed', ink, true, 1, 650)}
+            {lane(774, 70, 'lane 32', 'not consumed', ink, true, 1, 750)}
+            <g style={shown(step >= 1, 900)}>
+              <text x={670} y={152} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">bad signature, stale sequence, or insufficient prefund fails before any execution</text>
+              <text x={470} y={186} fontSize="10" fill={ink} fillOpacity="0.75">every bundle is simulated before broadcast, so this is normally caught</text>
+              <text x={470} y={202} fontSize="10" fill={ink} fillOpacity="0.75">for free; MAX_OPS_PER_BUNDLE sets the size of this failure domain</text>
+            </g>
 
-          <line x1={30} y1={222} x2={870} y2={222} stroke={ink} strokeOpacity="0.15" strokeWidth="1" />
-          <rect x={30} y={236} width={840} height={72} rx={9} fill={warn} fillOpacity="0.08" stroke={warn} strokeOpacity="0.8" strokeWidth="1" />
-          <text x={48} y={258} fontSize="11.5" fontWeight="600" fill={ink}>Never submitted: nothing consumed</text>
-          <text x={48} y={277} fontSize="10" fill={ink} fillOpacity="0.8">a signed operation whose outer transaction was dropped, evicted, or never broadcast</text>
-          <text x={48} y={293} fontSize="10" fill={ink} fillOpacity="0.8">leaves its lane sequence untouched; neighboring lanes stay valid and the journal requeues it</text>
-        </svg>
+            <line x1={30} y1={222} x2={870} y2={222} stroke={ink} strokeOpacity="0.15" strokeWidth="1" />
+            <rect x={30} y={236} width={840} height={72} rx={9} fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3" style={ghost(step < 2)} />
+            <g style={rise(step >= 2, 150)}>
+              <rect x={30} y={236} width={840} height={72} rx={9} fill={warn} fillOpacity="0.08" stroke={warn} strokeOpacity="0.8" strokeWidth="1" />
+              <text x={48} y={258} fontSize="11.5" fontWeight="600" fill={ink}>Never submitted: nothing consumed</text>
+              <text x={48} y={277} fontSize="10" fill={ink} fillOpacity="0.8">a signed operation whose outer transaction was dropped, evicted, or never broadcast</text>
+              <text x={48} y={293} fontSize="10" fill={ink} fillOpacity="0.8">leaves its lane sequence untouched; neighboring lanes stay valid and the journal requeues it</text>
+            </g>
+          </svg>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0" aria-live={playing ? 'off' : 'polite'}>
+            <div className="text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+              Step {step + 1} of {steps.length}
+            </div>
+            <div className="mt-0.5 text-sm font-semibold text-neutral-900 dark:text-white">{steps[step].title}</div>
+            <p className="m-0 mt-1 text-sm text-neutral-700 dark:text-neutral-300">{steps[step].text}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => go(step - 1)} disabled={step === 0} aria-label="Previous step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === 0)}>
+              Back
+            </button>
+            <button type="button" onClick={togglePlay} aria-label={playing ? 'Pause' : step >= last ? 'Replay from the start' : 'Play'} style={primaryButton}>
+              {playing ? 'Pause' : step >= last ? 'Replay' : 'Play'}
+            </button>
+            <button type="button" onClick={() => go(step + 1)} disabled={step === last} aria-label="Next step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === last)}>
+              Next
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-1.5" role="group" aria-label="Steps">
+          {steps.map((item, i) => (
+            <button
+              key={item.title}
+              type="button"
+              onClick={() => go(i)}
+              aria-label={`Step ${i + 1}: ${item.title}`}
+              aria-current={i === step ? 'step' : undefined}
+              style={{
+                width: i === step ? 22 : 8,
+                height: 8,
+                borderRadius: 9999,
+                backgroundColor: i <= step ? accent : 'rgba(128, 128, 128, 0.35)',
+                transition: reduced ? 'none' : 'width 300ms ease, background-color 300ms ease',
+                cursor: 'pointer'
+              }}
+            />
+          ))}
+        </div>
       </div>
       <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">The three failures have different blast radii. An execution revert costs one lane sequence and nothing else. A validation failure costs the outer transaction attempt but no sequences. A dropped bundle costs nothing on chain, which is exactly the case that strands a sequential account.</div>
     </div>
@@ -792,8 +1498,37 @@ export const NonceLaneThroughputComparison = () => {
   const scale = 6.5; // px per landed op/s, 0..80 across 520 px
   const rowTop = (i) => 62 + i * 40;
   const plotBottom = rowTop(rows.length) - 6;
+  const [drawn, setDrawn] = useState(true);
+  const rootRef = useRef(null);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return undefined;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    if (node.getBoundingClientRect().top < window.innerHeight) return undefined;
+    setDrawn(false);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[entries.length - 1].intersectionRatio >= 0.3) {
+          setDrawn(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const reveal = (delay) => ({ opacity: drawn ? 1 : 0, transition: drawn ? `opacity 350ms ease ${delay}ms` : 'none' });
+  const grow = (delay) => ({
+    transformBox: 'fill-box',
+    transformOrigin: 'left center',
+    transform: `scaleX(${drawn ? 1 : 0})`,
+    transition: drawn ? `transform 700ms cubic-bezier(0.4, 0, 0.2, 1) ${delay}ms` : 'none'
+  });
   return (
-    <div className="not-prose w-full my-5">
+    <div ref={rootRef} className="not-prose w-full my-5">
       <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
         <svg viewBox="0 0 900 468" role="img" aria-label="Landed operations per second for one EOA with sequential nonces, fleets of hot wallets, and nonce lanes, all calling the same venue on Sei Testnet. The block-gas ceiling is about 73 per second" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
           <text x={20} y={24} fontSize="13" fontWeight="600" fill={ink}>Landed operations per second, same venue call, Sei Testnet</text>
@@ -810,19 +1545,21 @@ export const NonceLaneThroughputComparison = () => {
           ))}
           <text x={x0 + 40 * scale} y={plotBottom + 30} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.7">landed operations per second</text>
 
-          <line x1={x0 + ceiling * scale} y1={58} x2={x0 + ceiling * scale} y2={plotBottom} stroke={warn} strokeWidth="1.2" strokeDasharray="4 3" />
-          <text x={x0 + ceiling * scale + 5} y={rowTop(0) + 12} fontSize="9.5" fill={ink} fontWeight="600">block-gas ceiling</text>
-          <text x={x0 + ceiling * scale + 5} y={rowTop(0) + 25} fontSize="9.5" fill={ink}>≈ 73 per second</text>
+          <g style={reveal(rows.length * 90 + 500)}>
+            <line x1={x0 + ceiling * scale} y1={58} x2={x0 + ceiling * scale} y2={plotBottom} stroke={warn} strokeWidth="1.2" strokeDasharray="4 3" />
+            <text x={x0 + ceiling * scale + 5} y={rowTop(0) + 12} fontSize="9.5" fill={ink} fontWeight="600">block-gas ceiling</text>
+            <text x={x0 + ceiling * scale + 5} y={rowTop(0) + 25} fontSize="9.5" fill={ink}>≈ 73 per second</text>
+          </g>
 
           {rows.map((r, i) => {
             const y = rowTop(i);
             return (
               <g key={r.label}>
                 <text x={x0 - 12} y={y + 22} fontSize="10.5" textAnchor="end" fill={r.lanes ? accent : ink} fontWeight={r.lanes ? '600' : '400'}>{r.label}</text>
-                <rect x={x0} y={y + 6} width={r.chain * scale} height={11} rx={2} fill={accent} fillOpacity="0.9" />
-                <text x={x0 + r.chain * scale + 4} y={y + 15} fontSize="9.5" fill={ink}>{r.chain.toFixed(1)}</text>
-                <rect x={x0} y={y + 19} width={r.client * scale} height={11} rx={2} fill={ink} fillOpacity="0.3" />
-                <text x={x0 + r.client * scale + 4} y={y + 28} fontSize="9.5" fill={ink} fillOpacity="0.7">{r.client.toFixed(1)}</text>
+                <rect x={x0} y={y + 6} width={r.chain * scale} height={11} rx={2} fill={accent} fillOpacity="0.9" style={grow(i * 90)} />
+                <text x={x0 + r.chain * scale + 4} y={y + 15} fontSize="9.5" fill={ink} style={reveal(i * 90 + 600)}>{r.chain.toFixed(1)}</text>
+                <rect x={x0} y={y + 19} width={r.client * scale} height={11} rx={2} fill={ink} fillOpacity="0.3" style={grow(i * 90 + 120)} />
+                <text x={x0 + r.client * scale + 4} y={y + 28} fontSize="9.5" fill={ink} fillOpacity="0.7" style={reveal(i * 90 + 720)}>{r.client.toFixed(1)}</text>
               </g>
             );
           })}
@@ -849,8 +1586,37 @@ export const NonceLaneBlockGasUtilization = () => {
   const scale = 4.3; // px per percent, 0..100 across 430 px
   const rowTop = (i) => 62 + i * 40;
   const plotBottom = rowTop(rows.length) - 6;
+  const [drawn, setDrawn] = useState(true);
+  const rootRef = useRef(null);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return undefined;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    if (node.getBoundingClientRect().top < window.innerHeight) return undefined;
+    setDrawn(false);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[entries.length - 1].intersectionRatio >= 0.3) {
+          setDrawn(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const reveal = (delay) => ({ opacity: drawn ? 1 : 0, transition: drawn ? `opacity 350ms ease ${delay}ms` : 'none' });
+  const grow = (delay) => ({
+    transformBox: 'fill-box',
+    transformOrigin: 'left center',
+    transform: `scaleX(${drawn ? 1 : 0})`,
+    transition: drawn ? `transform 700ms cubic-bezier(0.4, 0, 0.2, 1) ${delay}ms` : 'none'
+  });
   return (
-    <div className="not-prose w-full my-5">
+    <div ref={rootRef} className="not-prose w-full my-5">
       <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
         <svg viewBox="0 0 900 350" role="img" aria-label="Average and maximum block gas used as a percentage of the 12,500,000 limit during each benchmark run, with the number of blocks at least 90 percent full" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
           <text x={20} y={24} fontSize="13" fontWeight="600" fill={ink}>Block gas used during each run, percent of the 12,500,000 limit</text>
@@ -877,11 +1643,13 @@ export const NonceLaneBlockGasUtilization = () => {
             return (
               <g key={r.label}>
                 <text x={x0 - 12} y={y + 20} fontSize="10.5" textAnchor="end" fill={ink}>{r.label}</text>
-                <rect x={x0} y={y + 8} width={r.avg * scale} height={16} rx={2} fill={accent} fillOpacity="0.9" />
-                <text x={inside ? x0 + r.avg * scale - 5 : x0 + r.avg * scale + 4} y={y + 20} fontSize="9.5" textAnchor={inside ? 'end' : 'start'} fill={inside ? '#ffffff' : ink} fontWeight={inside ? '600' : '400'}>{r.avg.toFixed(1)}%</text>
-                <line x1={xMax} y1={y + 5} x2={xMax} y2={y + 27} stroke={ink} strokeWidth="1.6" />
-                <text x={xMax + 4} y={y + 20} fontSize="9" fill={ink} fillOpacity="0.65">{r.max.toFixed(1)}%</text>
-                <text x={770} y={y + 20} fontSize="10.5" fill={ink} fillOpacity="0.85">{r.full}</text>
+                <rect x={x0} y={y + 8} width={r.avg * scale} height={16} rx={2} fill={accent} fillOpacity="0.9" style={grow(i * 100)} />
+                <text x={inside ? x0 + r.avg * scale - 5 : x0 + r.avg * scale + 4} y={y + 20} fontSize="9.5" textAnchor={inside ? 'end' : 'start'} fill={inside ? '#ffffff' : ink} fontWeight={inside ? '600' : '400'} style={reveal(i * 100 + 600)}>{r.avg.toFixed(1)}%</text>
+                <g style={reveal(i * 100 + 750)}>
+                  <line x1={xMax} y1={y + 5} x2={xMax} y2={y + 27} stroke={ink} strokeWidth="1.6" />
+                  <text x={xMax + 4} y={y + 20} fontSize="9" fill={ink} fillOpacity="0.65">{r.max.toFixed(1)}%</text>
+                </g>
+                <text x={770} y={y + 20} fontSize="10.5" fill={ink} fillOpacity="0.85" style={reveal(i * 100 + 850)}>{r.full}</text>
               </g>
             );
           })}
@@ -921,8 +1689,32 @@ export const NonceLaneScalingSeries = () => {
     }
   ];
   const points = (p, series) => series.map((v, i) => `${p.x0 + i * p.step},${yFor(v)}`).join(' ');
+  const trace = (p, series) => Math.ceil(series.reduce((sum, v, i) => (i === 0 ? 0 : sum + Math.hypot(p.step, yFor(v) - yFor(series[i - 1]))), 0));
+  const [drawn, setDrawn] = useState(true);
+  const rootRef = useRef(null);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return undefined;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    if (node.getBoundingClientRect().top < window.innerHeight) return undefined;
+    setDrawn(false);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[entries.length - 1].intersectionRatio >= 0.3) {
+          setDrawn(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const reveal = (delay) => ({ opacity: drawn ? 1 : 0, transition: drawn ? `opacity 350ms ease ${delay}ms` : 'none' });
   return (
-    <div className="not-prose w-full my-5">
+    <div ref={rootRef} className="not-prose w-full my-5">
       <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
         <svg viewBox="0 0 900 312" role="img" aria-label="Landed operations per second as bundle width grows at 4 relayers, and as the relayer count grows at width 4. Both series rise toward the block-gas ceiling of about 73 per second" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
           {panels.map((p) => {
@@ -940,18 +1732,20 @@ export const NonceLaneScalingSeries = () => {
                 ))}
                 <line x1={left + 22} y1={yFor(ceiling)} x2={right} y2={yFor(ceiling)} stroke={warn} strokeWidth="1.2" strokeDasharray="4 3" />
                 <text x={right} y={yFor(ceiling) - 5} fontSize="9" textAnchor="end" fill={ink} fontWeight="600">block-gas ceiling ≈ 73</text>
-                <polyline points={points(p, p.client)} fill="none" stroke={ink} strokeOpacity="0.45" strokeWidth="1.4" strokeDasharray="5 3" />
-                <polyline points={points(p, p.chain)} fill="none" stroke={accent} strokeWidth="1.8" />
+                <polyline points={points(p, p.client)} fill="none" stroke={ink} strokeOpacity="0.45" strokeWidth="1.4" strokeDasharray="5 3" style={reveal(900)} />
+                <polyline points={points(p, p.chain)} fill="none" stroke={accent} strokeWidth="1.8" strokeDasharray={trace(p, p.chain)} style={{ strokeDashoffset: drawn ? 0 : trace(p, p.chain), transition: drawn ? 'stroke-dashoffset 1100ms cubic-bezier(0.4, 0, 0.2, 1)' : 'none' }} />
                 {p.cats.map((c, i) => {
                   const x = p.x0 + i * p.step;
                   // Near the axis a label below the dot would land on the category tick, so it moves beside it.
                   const low = yFor(p.client[i]) + 15 > yBottom - 4;
                   return (
                     <g key={p.title + c}>
-                      <circle cx={x} cy={yFor(p.client[i])} r={3} fill={ink} fillOpacity="0.45" />
-                      <circle cx={x} cy={yFor(p.chain[i])} r={3.4} fill={accent} />
-                      <text x={x} y={yFor(p.chain[i]) - 8} fontSize="9" textAnchor="middle" fill={accent} fontWeight="600">{p.chain[i].toFixed(1)}</text>
-                      <text x={low ? x + 8 : x} y={low ? yFor(p.client[i]) + 3.5 : yFor(p.client[i]) + 15} fontSize="8.5" textAnchor={low ? 'start' : 'middle'} fill={ink} fillOpacity="0.65">{p.client[i].toFixed(1)}</text>
+                      <g style={reveal(150 + i * 170)}>
+                        <circle cx={x} cy={yFor(p.client[i])} r={3} fill={ink} fillOpacity="0.45" />
+                        <circle cx={x} cy={yFor(p.chain[i])} r={3.4} fill={accent} />
+                        <text x={x} y={yFor(p.chain[i]) - 8} fontSize="9" textAnchor="middle" fill={accent} fontWeight="600">{p.chain[i].toFixed(1)}</text>
+                        <text x={low ? x + 8 : x} y={low ? yFor(p.client[i]) + 3.5 : yFor(p.client[i]) + 15} fontSize="8.5" textAnchor={low ? 'start' : 'middle'} fill={ink} fillOpacity="0.65">{p.client[i].toFixed(1)}</text>
+                      </g>
                       <text x={x} y={yBottom + 16} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.8">{c}</text>
                     </g>
                   );

@@ -12,6 +12,7 @@
 export const GigaProposerComparison = () => {
   const ink = 'currentColor';
   const accent = 'var(--sei-maroon-50)';
+  const hairline = 'rgba(128, 128, 128, 0.25)';
   const box = { fill: ink, fillOpacity: 0.05, stroke: ink, strokeOpacity: 0.35, strokeWidth: 1 };
   const lanes = [0, 1, 2, 3];
   const math = 'var(--sei-font-math)';
@@ -27,69 +28,245 @@ export const GigaProposerComparison = () => {
     });
     return <>{parts}{rest ? <tspan dy={low ? -drop : undefined}>{rest}</tspan> : null}</>;
   };
+  const steps = [
+    {
+      title: 'One leader per height',
+      text: 'In Tendermint-style consensus, one leader proposes each block, and the other validators vote on it.'
+    },
+    {
+      title: 'One block per round',
+      text: "Each round commits one block. A single proposer's bandwidth and connectivity cap the whole network's throughput each round."
+    },
+    {
+      title: 'Every validator will propose',
+      text: "In Sei Giga, every validator will stream batches into its own lane at the same time. Dissemination is designed to scale with aggregate validator bandwidth instead of one leader's connection."
+    },
+    {
+      title: 'One decision commits every lane',
+      text: 'Consensus will commit a cut of all lane tips in one slot. Committing a tip commits everything behind it, so a single decision will finalize many blocks of data.'
+    }
+  ];
+  const last = steps.length - 1;
+
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [reduced, setReduced] = useState(false);
+  const rootRef = useRef(null);
+  const playingRef = useRef(false);
+  const auto = useRef({ armed: true, resume: false });
+  playingRef.current = playing;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(query.matches);
+    update();
+    if (!query.addEventListener) return undefined;
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
+    return () => clearTimeout(timer);
+  }, [playing, step]);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry.intersectionRatio >= 0.3) {
+          const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
+          auto.current = { armed: false, resume: false };
+        } else if (!entry.isIntersecting && playingRef.current) {
+          setPlaying(false);
+          auto.current = { armed: false, resume: true };
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const go = (next) => {
+    auto.current = { armed: false, resume: false };
+    setPlaying(false);
+    setStep(Math.max(0, Math.min(last, next)));
+  };
+  const togglePlay = () => {
+    auto.current = { armed: false, resume: false };
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    setStep(step >= last ? 0 : step + 1);
+    setPlaying(true);
+  };
+
+  const ease = 'cubic-bezier(0.4, 0, 0.2, 1)';
+  const paint = reduced ? 'none' : 'fill 400ms ease, stroke 400ms ease, fill-opacity 400ms ease, stroke-opacity 400ms ease';
+  const shown = (visible, delay) => ({ opacity: visible ? 1 : 0, transition: reduced ? 'none' : `opacity 400ms ease ${visible ? delay || 0 : 0}ms` });
+  const ghost = (pending) => ({ opacity: pending ? 1 : 0, transition: reduced ? 'none' : 'opacity 300ms ease' });
+  const slideIn = (visible, delay) => ({
+    opacity: visible ? 1 : 0,
+    transform: visible ? 'translate(0px, 0px)' : 'translate(-10px, 0px)',
+    transition: reduced ? 'none' : `transform 500ms ${ease} ${visible ? delay || 0 : 0}ms, opacity 350ms ease ${visible ? delay || 0 : 0}ms`
+  });
+  const dropIn = (visible, delay) => ({
+    opacity: visible ? 1 : 0,
+    transform: visible ? 'translate(0px, 0px)' : 'translate(0px, -14px)',
+    transition: reduced ? 'none' : `transform 500ms ${ease} ${visible ? delay || 0 : 0}ms, opacity 350ms ease ${visible ? delay || 0 : 0}ms`
+  });
+
+  const primaryButton = {
+    backgroundColor: 'var(--sei-maroon-100)',
+    color: '#ffffff',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 14px',
+    borderRadius: '6px',
+    minWidth: '76px',
+    cursor: 'pointer'
+  };
+  const secondaryButton = (disabled) => ({
+    backgroundColor: 'rgba(128, 128, 128, 0.14)',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 12px',
+    borderRadius: '6px',
+    opacity: disabled ? 0.4 : 1,
+    cursor: disabled ? 'default' : 'pointer'
+  });
+
   return (
-    <div className="not-prose w-full my-5">
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
-        <svg viewBox="0 0 860 300" role="img" aria-label="Single proposer versus Multi-Proposer architecture" style={{ width: '100%', minWidth: 620, height: 'auto', display: 'block' }}>
-          <defs>
-            <marker id="gpc-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
-            </marker>
-            <marker id="gpc-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={accent} />
-            </marker>
-          </defs>
+    <div ref={rootRef} className="not-prose w-full my-5">
+      <div className="rounded-xl border p-4 text-neutral-800 dark:text-neutral-200" style={{ borderColor: hairline, backgroundColor: 'rgba(128, 128, 128, 0.05)' }}>
+        <div className="overflow-x-auto">
+          <svg viewBox="0 0 860 300" role="img" aria-label="Single proposer versus Multi-Proposer: one leader commits one block per round, while every Giga validator streams its own lane and one consensus slot commits a cut of all lane tips" style={{ width: '100%', minWidth: 620, height: 'auto', display: 'block' }}>
+            <defs>
+              <marker id="gpc-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
+              </marker>
+              <marker id="gpc-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={accent} />
+              </marker>
+            </defs>
 
-          <text x={110} y={30} fontSize="13" fontWeight="600" fill={ink}>Single proposer (Tendermint-style)</text>
-          {lanes.map((i) => (
-            <g key={'l' + i}>
-              <circle cx={90} cy={80 + i * 52} r={15} fill={i === 1 ? accent : ink} fillOpacity={i === 1 ? 0.9 : 0.12} stroke={i === 1 ? accent : ink} strokeOpacity={i === 1 ? 1 : 0.4} />
-              <text x={90} y={84 + i * 52} fontSize="10.5" textAnchor="middle" fill={i === 1 ? '#fff' : ink} fillOpacity={i === 1 ? 1 : 0.8}>V{i + 1}</text>
-            </g>
-          ))}
-          <text x={62} y={136} fontSize="10" textAnchor="end" fill={accent}>leader</text>
-          {[0, 2, 3].map((i) => (
-            <path key={'v' + i} d={`M 108 ${80 + i * 52} Q 150 ${80 + i * 52} 168 ${138 - (i === 0 ? 6 : 0)}`} fill="none" stroke={ink} strokeOpacity="0.35" strokeWidth="1" strokeDasharray="3 3" markerEnd="url(#gpc-a)" />
-          ))}
-          <text x={148} y={100} fontSize="9.5" fill={ink} fillOpacity="0.55">votes</text>
-          <line x1={108} y1={132} x2={170} y2={132} stroke={accent} strokeWidth="1.6" markerEnd="url(#gpc-b)" />
-          <rect x={174} y={110} width={120} height={44} rx={7} {...box} stroke={accent} strokeOpacity="0.9" />
-          <text x={234} y={129} fontSize="11" textAnchor="middle" fill={ink}>block {tex('h', 11)}</text>
-          <text x={234} y={144} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">one block per round</text>
-          <line x1={234} y1={154} x2={234} y2={212} stroke={ink} strokeOpacity="0.4" strokeWidth="1" markerEnd="url(#gpc-a)" />
-          {[0, 1, 2].map((i) => (
-            <g key={'c' + i}>
-              <rect x={160 + i * 54} y={216} width={46} height={28} rx={5} {...box} />
-              <text x={183 + i * 54} y={234} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">{tex(['h-2', 'h-1', 'h'][i], 9.5)}</text>
-            </g>
-          ))}
-          <text x={200} y={278} fontSize="10.5" fill={ink} fillOpacity="0.6" textAnchor="middle">throughput capped by one leader's bandwidth</text>
-
-          <line x1={425} y1={20} x2={425} y2={285} stroke={ink} strokeOpacity="0.15" strokeWidth="1" />
-
-          <text x={560} y={30} fontSize="13" fontWeight="600" fill={ink}>Multi-Proposer (Sei Giga)</text>
-          {lanes.map((i) => (
-            <g key={'r' + i}>
-              <circle cx={480} cy={78 + i * 46} r={13} fill={accent} fillOpacity="0.85" />
-              <text x={480} y={82 + i * 46} fontSize="10" textAnchor="middle" fill="#fff">V{i + 1}</text>
-              {[0, 1, 2].map((j) => (
-                <g key={'rb' + i + j}>
-                  <rect x={510 + j * 56} y={64 + i * 46} width={44} height={28} rx={5} {...box} stroke={j === 2 ? accent : ink} strokeOpacity={j === 2 ? 0.9 : 0.35} />
-                  {j < 2 ? <line x1={554 + j * 56} y1={78 + i * 46} x2={564 + j * 56} y2={78 + i * 46} stroke={ink} strokeOpacity="0.45" strokeWidth="1" markerEnd="url(#gpc-a)" /> : null}
+            <text x={110} y={30} fontSize="13" fontWeight="600" fill={ink}>Single proposer (Tendermint-style)</text>
+            {lanes.map((i) => (
+              <g key={'l' + i}>
+                <circle cx={90} cy={80 + i * 52} r={15} fill={i === 1 ? accent : ink} fillOpacity={i === 1 ? 0.9 : 0.12} stroke={i === 1 ? accent : ink} strokeOpacity={i === 1 ? 1 : 0.4} />
+                <text x={90} y={84 + i * 52} fontSize="10.5" textAnchor="middle" fill={i === 1 ? '#fff' : ink} fillOpacity={i === 1 ? 1 : 0.8}>V{i + 1}</text>
+              </g>
+            ))}
+            <text x={62} y={136} fontSize="10" textAnchor="end" fill={accent}>leader</text>
+            {[0, 2, 3].map((i) => (
+              <path key={'v' + i} d={`M 108 ${80 + i * 52} Q 150 ${80 + i * 52} 168 ${138 - (i === 0 ? 6 : 0)}`} fill="none" stroke={ink} strokeOpacity="0.35" strokeWidth="1" strokeDasharray="3 3" markerEnd="url(#gpc-a)" data-sei-flow={playing && step === 0 ? 'on' : undefined} />
+            ))}
+            <text x={148} y={100} fontSize="9.5" fill={ink} fillOpacity="0.55">votes</text>
+            <line x1={108} y1={132} x2={170} y2={132} stroke={accent} strokeWidth="1.6" markerEnd="url(#gpc-b)" data-sei-flow={playing && step === 0 ? 'on' : undefined} />
+            <rect x={174} y={110} width={120} height={44} rx={7} {...box} stroke={accent} strokeOpacity="0.9" />
+            <text x={234} y={129} fontSize="11" textAnchor="middle" fill={ink}>block {tex('h', 11)}</text>
+            <text x={234} y={144} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">one block per round</text>
+            <line x1={234} y1={154} x2={234} y2={212} stroke={ink} strokeOpacity="0.4" strokeWidth="1" markerEnd="url(#gpc-a)" style={shown(step >= 1)} data-sei-flow={playing && step === 1 ? 'on' : undefined} />
+            {[0, 1, 2].map((i) => (
+              <g key={'c' + i}>
+                {i === 2 ? <rect x={268} y={216} width={46} height={28} rx={5} fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3" style={ghost(step < 1)} /> : null}
+                <g style={i === 2 ? dropIn(step >= 1, 350) : undefined}>
+                  <rect x={160 + i * 54} y={216} width={46} height={28} rx={5} {...box} />
+                  <text x={183 + i * 54} y={234} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">{tex(['h-2', 'h-1', 'h'][i], 9.5)}</text>
                 </g>
-              ))}
+              </g>
+            ))}
+            <text x={200} y={278} fontSize="10.5" fill={ink} fillOpacity="0.6" textAnchor="middle" style={shown(step >= 1, 600)}>throughput capped by one leader's bandwidth</text>
+
+            <line x1={425} y1={20} x2={425} y2={285} stroke={ink} strokeOpacity="0.15" strokeWidth="1" />
+
+            <text x={560} y={30} fontSize="13" fontWeight="600" fill={ink}>Multi-Proposer (Sei Giga)</text>
+            {lanes.map((i) => (
+              <g key={'r' + i}>
+                <circle cx={480} cy={78 + i * 46} r={13} fill={accent} fillOpacity="0.85" />
+                <text x={480} y={82 + i * 46} fontSize="10" textAnchor="middle" fill="#fff">V{i + 1}</text>
+                {[0, 1, 2].map((j) => {
+                  const tip = j === 2 && step >= 3;
+                  return (
+                    <g key={'rb' + i + j}>
+                      <rect x={510 + j * 56} y={64 + i * 46} width={44} height={28} rx={5} fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3" style={ghost(step < 2)} />
+                      <g style={slideIn(step >= 2, j * 300 + i * 90)}>
+                        {j > 0 ? <line x1={498 + j * 56} y1={78 + i * 46} x2={508 + j * 56} y2={78 + i * 46} stroke={ink} strokeOpacity="0.45" strokeWidth="1" markerEnd="url(#gpc-a)" /> : null}
+                        <rect x={510 + j * 56} y={64 + i * 46} width={44} height={28} rx={5} fill={tip ? accent : ink} fillOpacity={tip ? 0.12 : 0.05} stroke={tip ? accent : ink} strokeOpacity={tip ? 0.9 : 0.35} strokeWidth={tip ? 1.3 : 1} style={{ transition: paint }} />
+                      </g>
+                    </g>
+                  );
+                })}
+              </g>
+            ))}
+            <text x={510} y={50} fontSize="9.5" fill={ink} fillOpacity="0.55" style={shown(step >= 2)}>every validator streams its own lane</text>
+            <g style={shown(step >= 3)}>
+              <text x={646} y={250} fontSize="9.5" textAnchor="middle" fill={accent}>tips</text>
+              <line x1={646} y1={58} x2={646} y2={240} stroke={accent} strokeWidth="1.4" strokeDasharray="5 4" />
             </g>
+            <rect x={700} y={106} width={130} height={84} rx={8} fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3" style={ghost(step < 3)} />
+            <g style={slideIn(step >= 3, 300)}>
+              <line x1={652} y1={148} x2={696} y2={148} stroke={accent} strokeWidth="1.6" markerEnd="url(#gpc-b)" data-sei-flow={playing && step === 3 ? 'on' : undefined} />
+              <rect x={700} y={106} width={130} height={84} rx={8} fill={accent} fillOpacity="0.09" stroke={accent} strokeWidth="1.2" />
+              <text x={765} y={138} fontSize="11" textAnchor="middle" fill={ink}>cut of tips</text>
+              <text x={765} y={155} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">one consensus slot</text>
+              <text x={765} y={169} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">commits all lanes</text>
+            </g>
+            <text x={655} y={278} fontSize="10.5" fill={ink} fillOpacity="0.6" textAnchor="middle" style={shown(step >= 2, 900)}>designed to use aggregate validator bandwidth</text>
+          </svg>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0" aria-live={playing ? 'off' : 'polite'}>
+            <div className="text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+              Step {step + 1} of {steps.length}
+            </div>
+            <div className="mt-0.5 text-sm font-semibold text-neutral-900 dark:text-white">{steps[step].title}</div>
+            <p className="m-0 mt-1 text-sm text-neutral-700 dark:text-neutral-300">{steps[step].text}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => go(step - 1)} disabled={step === 0} aria-label="Previous step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === 0)}>
+              Back
+            </button>
+            <button type="button" onClick={togglePlay} aria-label={playing ? 'Pause' : step >= last ? 'Replay from the start' : 'Play'} style={primaryButton}>
+              {playing ? 'Pause' : step >= last ? 'Replay' : 'Play'}
+            </button>
+            <button type="button" onClick={() => go(step + 1)} disabled={step === last} aria-label="Next step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === last)}>
+              Next
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-1.5" role="group" aria-label="Steps">
+          {steps.map((item, i) => (
+            <button
+              key={item.title}
+              type="button"
+              onClick={() => go(i)}
+              aria-label={`Step ${i + 1}: ${item.title}`}
+              aria-current={i === step ? 'step' : undefined}
+              style={{
+                width: i === step ? 22 : 8,
+                height: 8,
+                borderRadius: 9999,
+                backgroundColor: i <= step ? accent : 'rgba(128, 128, 128, 0.35)',
+                transition: reduced ? 'none' : 'width 300ms ease, background-color 300ms ease',
+                cursor: 'pointer'
+              }}
+            />
           ))}
-          <text x={510} y={50} fontSize="9.5" fill={ink} fillOpacity="0.55">every validator streams its own lane</text>
-          <text x={646} y={250} fontSize="9.5" textAnchor="middle" fill={accent}>tips</text>
-          <line x1={646} y1={58} x2={646} y2={240} stroke={accent} strokeWidth="1.4" strokeDasharray="5 4" />
-          <line x1={652} y1={148} x2={696} y2={148} stroke={accent} strokeWidth="1.6" markerEnd="url(#gpc-b)" />
-          <rect x={700} y={106} width={130} height={84} rx={8} fill={accent} fillOpacity="0.09" stroke={accent} strokeWidth="1.2" />
-          <text x={765} y={138} fontSize="11" textAnchor="middle" fill={ink}>cut of tips</text>
-          <text x={765} y={155} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">one consensus slot</text>
-          <text x={765} y={169} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">commits all lanes</text>
-          <text x={655} y={278} fontSize="10.5" fill={ink} fillOpacity="0.6" textAnchor="middle">designed to use aggregate validator bandwidth</text>
-        </svg>
+        </div>
       </div>
       <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">One leader per height versus every validator proposing concurrently. In Giga, consensus will commit a cut of all lane tips, so a single decision will finalize many blocks of data.</div>
     </div>
@@ -351,24 +528,63 @@ export const GigaRoadmapTrack = () => {
     { l: 'Hermes testnet', s: 'next' },
     { l: 'Hermes mainnet', s: 'next' }
   ];
+  const [drawn, setDrawn] = useState(true);
+  const rootRef = useRef(null);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return undefined;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    if (node.getBoundingClientRect().top < window.innerHeight) return undefined;
+    setDrawn(false);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[entries.length - 1].intersectionRatio >= 0.3) {
+          setDrawn(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const xOf = (i) => 70 + i * 80;
+  const reveal = (delay) => ({ opacity: drawn ? 1 : 0, transition: drawn ? `opacity 350ms ease ${delay}ms` : 'none' });
+  const popIn = (delay) => ({
+    opacity: drawn ? 1 : 0,
+    transformBox: 'fill-box',
+    transformOrigin: 'center',
+    transform: drawn ? 'scale(1)' : 'scale(0.4)',
+    transition: drawn ? `opacity 300ms ease ${delay}ms, transform 450ms cubic-bezier(0.34, 1.56, 0.64, 1) ${delay}ms` : 'none'
+  });
+  const track = (s) => (s === 'done' ? { stroke: done, strokeWidth: 2.5 } : s === 'prog' ? { stroke: prog, strokeWidth: 2.5, strokeDasharray: '6 4' } : { stroke: ink, strokeOpacity: 0.25, strokeWidth: 2, strokeDasharray: '2 5' });
+
   return (
-    <div className="not-prose w-full my-5">
+    <div ref={rootRef} className="not-prose w-full my-5">
       <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
         <svg viewBox="0 0 920 178" role="img" aria-label="Giga roadmap progress track" style={{ width: '100%', minWidth: 680, height: 'auto', display: 'block' }}>
-          <line x1={50} y1={92} x2={230} y2={92} stroke={done} strokeWidth="2.5" />
-          <line x1={230} y1={92} x2={470} y2={92} stroke={prog} strokeWidth="2.5" strokeDasharray="6 4" />
-          <line x1={470} y1={92} x2={890} y2={92} stroke={ink} strokeOpacity="0.25" strokeWidth="2" strokeDasharray="2 5" />
+          <line x1={50} y1={92} x2={xOf(0)} y2={92} {...track('done')} style={reveal(0)} />
+          {items.slice(1).map((it, k) => (
+            <line key={'seg' + it.l} x1={xOf(k)} y1={92} x2={xOf(k + 1)} y2={92} {...track(it.s)} style={reveal(k * 120 + 80)} />
+          ))}
+          <line x1={xOf(items.length - 1)} y1={92} x2={890} y2={92} {...track('next')} style={reveal(items.length * 120)} />
           {items.map((it, i) => {
-            const x = 70 + i * 80;
+            const x = xOf(i);
             const above = i % 2 === 0;
             const c = it.s === 'done' ? done : it.s === 'prog' ? prog : ink;
             return (
               <g key={it.l}>
-                <circle cx={x} cy={92} r={9} fill={it.s === 'next' ? 'none' : c} fillOpacity={it.s === 'done' ? 0.95 : it.s === 'prog' ? 0.25 : 0} stroke={c} strokeOpacity={it.s === 'next' ? 0.45 : 1} strokeWidth="1.6" />
-                {it.s === 'done' ? <path d={`M ${x - 4} 92 l 3 3.4 l 5.4 -6.4`} fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /> : null}
-                {it.s === 'prog' ? <circle cx={x} cy={92} r={3.4} fill={prog} /> : null}
-                <line x1={x} y1={above ? 82 : 102} x2={x} y2={above ? 68 : 116} stroke={ink} strokeOpacity="0.25" strokeWidth="1" />
-                <text x={x} y={above ? 58 : 132} fontSize="10.5" textAnchor="middle" fill={ink} fillOpacity="0.85">{it.l}</text>
+                <g style={popIn(i * 120 + 40)}>
+                  <circle cx={x} cy={92} r={9} fill={it.s === 'next' ? 'none' : c} fillOpacity={it.s === 'done' ? 0.95 : it.s === 'prog' ? 0.25 : 0} stroke={c} strokeOpacity={it.s === 'next' ? 0.45 : 1} strokeWidth="1.6" />
+                  {it.s === 'done' ? <path d={`M ${x - 4} 92 l 3 3.4 l 5.4 -6.4`} fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /> : null}
+                  {it.s === 'prog' ? <circle cx={x} cy={92} r={3.4} fill={prog} /> : null}
+                </g>
+                <g style={reveal(i * 120 + 140)}>
+                  <line x1={x} y1={above ? 82 : 102} x2={x} y2={above ? 68 : 116} stroke={ink} strokeOpacity="0.25" strokeWidth="1" />
+                  <text x={x} y={above ? 58 : 132} fontSize="10.5" textAnchor="middle" fill={ink} fillOpacity="0.85">{it.l}</text>
+                </g>
               </g>
             );
           })}
@@ -388,8 +604,10 @@ export const GigaRoadmapTrack = () => {
 export const GigaLanesAndCuts = () => {
   const ink = 'currentColor';
   const accent = 'var(--sei-maroon-50)';
-  const box = { fill: ink, fillOpacity: 0.05, stroke: ink, strokeOpacity: 0.35, strokeWidth: 1 };
+  const hairline = 'rgba(128, 128, 128, 0.25)';
   const lanes = [0, 1, 2];
+  const laneY = (i) => 74 + i * 72;
+  const boxX = (j) => 124 + j * 96;
   const math = 'var(--sei-font-math)';
   const tex = (expr, size, rest) => {
     const drop = size * 0.24;
@@ -403,54 +621,250 @@ export const GigaLanesAndCuts = () => {
     });
     return <>{parts}{rest ? <tspan dy={low ? -drop : undefined}>{rest}</tspan> : null}</>;
   };
+  const steps = [
+    {
+      title: 'Stream lanes in parallel',
+      text: <>Each validator chains batches of transactions, called cars, into its own lane. A proposal is <code>⟨pos, batch, parentRef⟩</code>, and <code>parentRef</code> is the hash of the previous proposal in the same lane. No lane waits for consensus or for another lane.</>
+    },
+    {
+      title: 'Certify each batch',
+      text: <>Validators that receive a proposal check that it extends the lane and return a signed vote. With <span className="sei-math"><var>f</var> + 1</span> matching votes, the proposer assembles a Proof of Availability (PoA). Under the whitepaper's assumptions, at least one honest replica then holds the data. The implementation applies stake-weighted thresholds.</>
+    },
+    {
+      title: 'The newest certified proposal is the tip',
+      text: "Lanes keep growing. The latest proposal in a lane that holds a PoA is the lane's tip, and certifying it attests every earlier proposal in that lane. V3's newest proposal has no PoA yet, so V3's tip stays one position back."
+    },
+    {
+      title: 'Commit a cut of tips',
+      text: "The slot's leader bundles every lane's latest certified tip into a cut. Replicas vote in a Prepare phase and then a Commit phase, so one slot commits the cut. They vote on compact certificates, not on full batches."
+    },
+    {
+      title: 'Everything behind the cut commits',
+      text: "Lanes are hash-chained, so committing a tip commits everything behind it, and one decision can finalize many blocks of data. A replica that is missing batch data fetches it after commit, off the critical path. V3's uncertified proposal waits for a later cut."
+    }
+  ];
+  const last = steps.length - 1;
+
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [reduced, setReduced] = useState(false);
+  const rootRef = useRef(null);
+  const playingRef = useRef(false);
+  const auto = useRef({ armed: true, resume: false });
+  playingRef.current = playing;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(query.matches);
+    update();
+    if (!query.addEventListener) return undefined;
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
+    return () => clearTimeout(timer);
+  }, [playing, step]);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry.intersectionRatio >= 0.3) {
+          const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
+          auto.current = { armed: false, resume: false };
+        } else if (!entry.isIntersecting && playingRef.current) {
+          setPlaying(false);
+          auto.current = { armed: false, resume: true };
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const go = (next) => {
+    auto.current = { armed: false, resume: false };
+    setPlaying(false);
+    setStep(Math.max(0, Math.min(last, next)));
+  };
+  const togglePlay = () => {
+    auto.current = { armed: false, resume: false };
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    setStep(step >= last ? 0 : step + 1);
+    setPlaying(true);
+  };
+
+  const ease = 'cubic-bezier(0.4, 0, 0.2, 1)';
+  const paint = reduced ? 'none' : 'fill 400ms ease, stroke 400ms ease, fill-opacity 400ms ease, stroke-opacity 400ms ease';
+  const shown = (visible, delay) => ({ opacity: visible ? 1 : 0, transition: reduced ? 'none' : `opacity 400ms ease ${visible ? delay || 0 : 0}ms` });
+  const ghost = (pending) => ({ opacity: pending ? 1 : 0, transition: reduced ? 'none' : 'opacity 300ms ease' });
+  const slideIn = (visible, delay) => ({
+    opacity: visible ? 1 : 0,
+    transform: visible ? 'translate(0px, 0px)' : 'translate(-10px, 0px)',
+    transition: reduced ? 'none' : `transform 500ms ${ease} ${visible ? delay || 0 : 0}ms, opacity 350ms ease ${visible ? delay || 0 : 0}ms`
+  });
+  const pop = (visible, delay) => ({
+    opacity: visible ? 1 : 0,
+    transformBox: 'fill-box',
+    transformOrigin: 'center',
+    transform: visible ? 'scale(1)' : 'scale(0.3)',
+    transition: reduced ? 'none' : `transform 350ms ${ease} ${visible ? delay || 0 : 0}ms, opacity 250ms ease ${visible ? delay || 0 : 0}ms`
+  });
+  const arrives = (j) => (j < 3 ? 0 : 2);
+  const certified = (i, j) => (j < 3 ? step >= 1 : i < 2 && step >= 2);
+  const waiting = (i, j) => i === 2 && j === 3;
+  const tipOf = (i) => (step >= 2 && i < 2 ? 3 : 2);
+
+  const primaryButton = {
+    backgroundColor: 'var(--sei-maroon-100)',
+    color: '#ffffff',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 14px',
+    borderRadius: '6px',
+    minWidth: '76px',
+    cursor: 'pointer'
+  };
+  const secondaryButton = (disabled) => ({
+    backgroundColor: 'rgba(128, 128, 128, 0.14)',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 12px',
+    borderRadius: '6px',
+    opacity: disabled ? 0.4 : 1,
+    cursor: disabled ? 'default' : 'pointer'
+  });
+
   return (
-    <div className="not-prose w-full my-5">
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
-        <svg viewBox="0 0 880 300" role="img" aria-label="Lanes of chained proposals certified by Proofs of Availability, committed as a cut of tips" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
-          <defs>
-            <marker id="glc-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
-            </marker>
-            <marker id="glc-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={accent} />
-            </marker>
-          </defs>
-          <rect x={112} y={48} width={386} height={216} rx={10} fill={accent} fillOpacity="0.045" />
-          <text x={118} y={40} fontSize="10" fill={ink} fillOpacity="0.55">committing a tip implicitly commits everything behind it</text>
-          {lanes.map((i) => (
-            <g key={'ln' + i}>
-              <circle cx={74} cy={92 + i * 72} r={15} fill={accent} fillOpacity="0.85" />
-              <text x={74} y={96 + i * 72} fontSize="10.5" textAnchor="middle" fill="#fff">V{i + 1}</text>
-              {[0, 1, 2, 3].map((j) => (
-                <g key={'p' + i + j}>
-                  <rect x={124 + j * 96} y={74 + i * 72} width={72} height={36} rx={6} {...box} stroke={j === 3 ? accent : ink} strokeOpacity={j === 3 ? 0.95 : 0.35} strokeWidth={j === 3 ? 1.4 : 1} />
-                  <text x={160 + j * 96} y={90 + i * 72} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.8">pos {j}</text>
-                  <text x={160 + j * 96} y={103 + i * 72} fontSize="8.5" textAnchor="middle" fill={ink} fillOpacity="0.5">batch</text>
-                  {j < 3 ? <line x1={196 + j * 96} y1={92 + i * 72} x2={218 + j * 96} y2={92 + i * 72} stroke={ink} strokeOpacity="0.5" strokeWidth="1.1" markerEnd="url(#glc-a)" /> : null}
+    <div ref={rootRef} className="not-prose w-full my-5">
+      <div className="rounded-xl border p-4 text-neutral-800 dark:text-neutral-200" style={{ borderColor: hairline, backgroundColor: 'rgba(128, 128, 128, 0.05)' }}>
+        <div className="overflow-x-auto">
+          <svg viewBox="0 0 880 300" role="img" aria-label="Validators stream batches into hash-chained lanes and certify them with Proofs of Availability. Consensus commits a cut of every lane's latest certified tip, which commits everything behind it" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
+            <defs>
+              <marker id="glc-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
+              </marker>
+              <marker id="glc-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={accent} />
+              </marker>
+            </defs>
+            <path d="M 112 56 L 494 56 L 494 200 L 400 200 L 400 268 L 112 268 Z" fill={accent} fillOpacity="0.06" style={shown(step >= 4)} />
+            <text x={118} y={46} fontSize="10" fill={ink} fillOpacity="0.6" style={shown(step >= 4, 200)}>committing a tip implicitly commits everything behind it</text>
+
+            {lanes.map((i) => (
+              <g key={'ln' + i}>
+                <circle cx={74} cy={laneY(i) + 18} r={15} fill={accent} fillOpacity="0.85" />
+                <text x={74} y={laneY(i) + 22} fontSize="10.5" textAnchor="middle" fill="#fff">V{i + 1}</text>
+                {[0, 1, 2, 3].map((j) => {
+                  const x = boxX(j);
+                  const y = laneY(i);
+                  const tip = step >= 1 && j === tipOf(i);
+                  return (
+                    <g key={'p' + i + j}>
+                      <rect x={x} y={y} width={72} height={36} rx={6} fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3" style={ghost(step < arrives(j))} />
+                      <g style={slideIn(step >= arrives(j), j < 3 ? j * 260 + i * 90 : 150 + i * 160)}>
+                        {j > 0 ? <line x1={x - 24} y1={y + 18} x2={x - 3} y2={y + 18} stroke={ink} strokeOpacity="0.5" strokeWidth="1.1" markerEnd="url(#glc-a)" data-sei-flow={playing && step === arrives(j) ? 'on' : undefined} /> : null}
+                        <rect x={x} y={y} width={72} height={36} rx={6} fill={tip ? accent : ink} fillOpacity={tip ? 0.12 : 0.05} stroke={tip ? accent : ink} strokeOpacity={tip ? 0.95 : 0.4} strokeWidth={tip ? 1.4 : 1} strokeDasharray={waiting(i, j) ? '4 3' : undefined} style={{ transition: paint }} />
+                        <text x={x + 36} y={y + 16} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.8">pos {j}</text>
+                        <text x={x + 36} y={y + 29} fontSize="8.5" textAnchor="middle" fill={ink} fillOpacity="0.5">{waiting(i, j) ? 'no PoA yet' : 'batch'}</text>
+                      </g>
+                      <g style={pop(certified(i, j), j < 3 ? 150 + j * 170 + i * 60 : 650 + i * 160)}>
+                        <circle cx={x + 70} cy={y + 2} r={6} fill={accent} stroke="#ffffff" strokeOpacity="0.85" strokeWidth="1.2" />
+                        <path d={`M ${x + 67.3} ${y + 2.2} l 1.9 2 l 3.5 -4`} fill="none" stroke="#ffffff" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                      </g>
+                    </g>
+                  );
+                })}
+                <g style={{ opacity: step >= 1 ? 1 : 0, transform: `translate(${boxX(tipOf(i)) + 36}px, 0px)`, transition: reduced ? 'none' : `opacity 400ms ease ${step >= 1 ? 400 : 0}ms, transform 500ms ${ease} ${step >= 2 ? 750 : 0}ms` }}>
+                  <text x={0} y={laneY(i) - 6} fontSize="9" textAnchor="middle" fill={accent} fontWeight="600">tip</text>
                 </g>
-              ))}
-              <text x={472} y={70 + i * 72} fontSize="9" textAnchor="middle" fill={accent}>tip</text>
+              </g>
+            ))}
+            <text x={124} y={290} fontSize="9.5" fill={ink} fillOpacity="0.55">arrows: parentRef hash-chains each proposal to its predecessor</text>
+
+            <rect x={536} y={40} width={316} height={48} rx={8} fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3" style={ghost(step < 1)} />
+            <g style={slideIn(step >= 1)}>
+              <rect x={536} y={40} width={316} height={48} rx={8} fill={ink} fillOpacity="0.04" stroke={ink} strokeOpacity="0.3" />
+              <circle cx={556} cy={64} r={6} fill={accent} stroke="#ffffff" strokeOpacity="0.85" strokeWidth="1.2" />
+              <path d="M 553.3 64.2 l 1.9 2 l 3.5 -4" fill="none" stroke="#ffffff" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              <text x={572} y={60} fontSize="10" fill={ink}>Proof of Availability: {tex('f + 1', 10)} replica votes</text>
+              <text x={572} y={76} fontSize="9" fill={ink} fillOpacity="0.65">in the whitepaper, stake-weighted in the implementation</text>
             </g>
+
+            <path d="M 494 56 L 494 200 L 400 200 L 400 268" fill="none" stroke={accent} strokeWidth="1.6" strokeDasharray="6 4" style={shown(step >= 3)} />
+            <rect x={536} y={124} width={236} height={80} rx={8} fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3" style={ghost(step < 3)} />
+            <g style={slideIn(step >= 3, 250)}>
+              <line x1={498} y1={164} x2={532} y2={164} stroke={accent} strokeWidth="1.6" markerEnd="url(#glc-b)" data-sei-flow={playing && step === 3 ? 'on' : undefined} />
+              <rect x={536} y={124} width={236} height={80} rx={8} fill={accent} fillOpacity="0.09" stroke={accent} strokeWidth="1.2" />
+              <text x={654} y={148} fontSize="10" textAnchor="middle" fill={accent} fontWeight="600">cut = [tip 1, tip 2, tip 3]</text>
+              <text x={654} y={167} fontSize="10.5" textAnchor="middle" fill={ink}>committed in one slot</text>
+              <text x={654} y={184} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">Prepare, then Commit</text>
+            </g>
+
+            <rect x={536} y={220} width={316} height={46} rx={8} fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3" style={ghost(step < 4)} />
+            <g style={slideIn(step >= 4, 400)}>
+              <rect x={536} y={220} width={316} height={46} rx={8} fill={ink} fillOpacity="0.04" stroke={ink} strokeOpacity="0.3" strokeDasharray="4 3" />
+              <text x={694} y={239} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">missing batch data is fetched after commit,</text>
+              <text x={694} y={253} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">off the critical path</text>
+            </g>
+          </svg>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0" aria-live={playing ? 'off' : 'polite'}>
+            <div className="text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+              Step {step + 1} of {steps.length}
+            </div>
+            <div className="mt-0.5 text-sm font-semibold text-neutral-900 dark:text-white">{steps[step].title}</div>
+            <p className="m-0 mt-1 text-sm text-neutral-700 dark:text-neutral-300">{steps[step].text}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => go(step - 1)} disabled={step === 0} aria-label="Previous step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === 0)}>
+              Back
+            </button>
+            <button type="button" onClick={togglePlay} aria-label={playing ? 'Pause' : step >= last ? 'Replay from the start' : 'Play'} style={primaryButton}>
+              {playing ? 'Pause' : step >= last ? 'Replay' : 'Play'}
+            </button>
+            <button type="button" onClick={() => go(step + 1)} disabled={step === last} aria-label="Next step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === last)}>
+              Next
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-1.5" role="group" aria-label="Steps">
+          {steps.map((item, i) => (
+            <button
+              key={item.title}
+              type="button"
+              onClick={() => go(i)}
+              aria-label={`Step ${i + 1}: ${item.title}`}
+              aria-current={i === step ? 'step' : undefined}
+              style={{
+                width: i === step ? 22 : 8,
+                height: 8,
+                borderRadius: 9999,
+                backgroundColor: i <= step ? accent : 'rgba(128, 128, 128, 0.35)',
+                transition: reduced ? 'none' : 'width 300ms ease, background-color 300ms ease',
+                cursor: 'pointer'
+              }}
+            />
           ))}
-          <text x={252} y={286} fontSize="9.5" fill={ink} fillOpacity="0.55">arrows: parentRef hash-chains each proposal to its predecessor</text>
-
-          <g>
-            <rect x={520} y={62} width={128} height={58} rx={8} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.4" />
-            <text x={584} y={84} fontSize="10.5" textAnchor="middle" fill={ink}>paper: {tex('f + 1', 10.5)} replicas</text>
-            <text x={584} y={100} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">stake-weighted in implementation</text>
-            <line x1={520} y1={91} x2={500} y2={91} stroke={ink} strokeOpacity="0.5" strokeWidth="1.1" markerEnd="url(#glc-a)" />
-          </g>
-
-          <line x1={490} y1={56} x2={490} y2={252} stroke={accent} strokeWidth="1.6" strokeDasharray="6 4" />
-          <text x={490} y={270} fontSize="10" textAnchor="middle" fill={accent} fontWeight="600">cut = [tip 1, tip 2, tip 3]</text>
-          <line x1={498} y1={166} x2={532} y2={166} stroke={accent} strokeWidth="1.6" markerEnd="url(#glc-b)" />
-          <rect x={536} y={140} width={188} height={52} rx={8} fill={accent} fillOpacity="0.09" stroke={accent} strokeWidth="1.2" />
-          <text x={630} y={162} fontSize="10.5" textAnchor="middle" fill={ink}>committed in one slot</text>
-          <text x={630} y={178} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">Prepare, then Commit</text>
-          <rect x={536} y={206} width={296} height={46} rx={8} fill={ink} fillOpacity="0.04" stroke={ink} strokeOpacity="0.3" strokeDasharray="4 3" />
-          <text x={684} y={225} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">missing batch data is fetched after commit,</text>
-          <text x={684} y={239} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">off the critical path</text>
-        </svg>
+        </div>
       </div>
       <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">Each validator will chain batches into its own lane. The whitepaper uses <span className="sei-math"><var>f</var> + 1</span> replica votes for availability. The implementation applies stake-weighted thresholds.</div>
     </div>
@@ -460,6 +874,7 @@ export const GigaLanesAndCuts = () => {
 export const GigaSlotPipeline = () => {
   const ink = 'currentColor';
   const accent = 'var(--sei-maroon-50)';
+  const hairline = 'rgba(128, 128, 128, 0.25)';
   const slots = [0, 1, 2];
   const math = 'var(--sei-font-math)';
   const tex = (expr, size, rest) => {
@@ -474,37 +889,207 @@ export const GigaSlotPipeline = () => {
     });
     return <>{parts}{rest ? <tspan dy={low ? -drop : undefined}>{rest}</tspan> : null}</>;
   };
-  return (
-    <div className="not-prose w-full my-5">
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
-        <svg viewBox="0 0 860 238" role="img" aria-label="Pipelined consensus slots with prepare and commit phases" style={{ width: '100%', minWidth: 620, height: 'auto', display: 'block' }}>
-          <defs>
-            <marker id="gsp-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
-            </marker>
-          </defs>
-          {slots.map((i) => {
-            const x = 130 + i * 105;
-            const y = 46 + i * 50;
-            return (
-              <g key={'s' + i}>
-                <text x={x - 12} y={y + 20} fontSize="11" textAnchor="end" fill={ink} fillOpacity="0.75">slot {tex(i > 0 ? 's+' + i : 's', 11)}</text>
-                <rect x={x} y={y} width={210} height={30} rx={5} fill={accent} fillOpacity="0.16" stroke={accent} strokeWidth="1" />
-                <text x={x + 105} y={y + 19} fontSize="10" textAnchor="middle" fill={ink}>Prepare (PrepareQC)</text>
-                <rect x={x + 210} y={y} width={210} height={30} rx={5} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.4" strokeWidth="1" />
-                <text x={x + 315} y={y + 19} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.85">Commit (CommitQC)</text>
-              </g>
-            );
-          })}
-          <line x1={235} y1={40} x2={235} y2={182} stroke={ink} strokeOpacity="0.3" strokeWidth="1" strokeDasharray="3 3" />
-          <text x={640} y={36} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">next slot starts once the Prepare message for {tex('s', 9.5)} is seen</text>
+  const steps = [
+    {
+      title: 'Prepare a cut',
+      text: <>The slot's leader bundles the latest certified tips into a cut proposal. Replicas validate the PoAs and broadcast prepare votes. At <span className="sei-math"><var>n</var> − <var>f</var></span> votes, the votes form a PrepareQC.</>
+    },
+    {
+      title: 'Commit it',
+      text: <>Replicas exchange commit votes over the PrepareQC. In the whitepaper's replica-count model, a CommitQC formed from <span className="sei-math"><var>n</var> − <var>f</var></span> votes finalizes the cut.</>
+    },
+    {
+      title: 'Start the next slot early',
+      text: <>Slots overlap. As soon as replicas see the Prepare message for slot <var className="sei-math">s</var>, they can begin slot <span className="sei-math"><var>s</var> + 1</span>. The next leader can propose while the previous cut is still in its commit phase.</>
+    },
+    {
+      title: 'Reach the steady-state cadence',
+      text: 'With quadratic communication and pipelining, the design targets an effective steady-state cadence of one committed cut per 1.5 network round trips. Tendermint uses three full rounds. This is a throughput cadence, not a per-transaction finality guarantee.'
+    }
+  ];
+  const last = steps.length - 1;
 
-          <line x1={130} y1={196} x2={340} y2={196} stroke={ink} strokeOpacity="0.5" strokeWidth="1" markerStart="url(#gsp-a)" markerEnd="url(#gsp-a)" />
-          <text x={235} y={212} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">1 round trip</text>
-          <line x1={340} y1={196} x2={445} y2={196} stroke={accent} strokeWidth="1.4" markerEnd="url(#gsp-a)" />
-          <text x={392} y={212} fontSize="9.5" textAnchor="middle" fill={accent} fontWeight="600">+0.5 effective</text>
-          <text x={630} y={208} fontSize="10.5" textAnchor="middle" fill={ink} fillOpacity="0.8">steady state: one cut per 1.5 round trips</text>
-        </svg>
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [reduced, setReduced] = useState(false);
+  const rootRef = useRef(null);
+  const playingRef = useRef(false);
+  const auto = useRef({ armed: true, resume: false });
+  playingRef.current = playing;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(query.matches);
+    update();
+    if (!query.addEventListener) return undefined;
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
+    return () => clearTimeout(timer);
+  }, [playing, step]);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry.intersectionRatio >= 0.3) {
+          const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
+          auto.current = { armed: false, resume: false };
+        } else if (!entry.isIntersecting && playingRef.current) {
+          setPlaying(false);
+          auto.current = { armed: false, resume: true };
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const go = (next) => {
+    auto.current = { armed: false, resume: false };
+    setPlaying(false);
+    setStep(Math.max(0, Math.min(last, next)));
+  };
+  const togglePlay = () => {
+    auto.current = { armed: false, resume: false };
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    setStep(step >= last ? 0 : step + 1);
+    setPlaying(true);
+  };
+
+  const ease = 'cubic-bezier(0.4, 0, 0.2, 1)';
+  const shown = (visible, delay) => ({ opacity: visible ? 1 : 0, transition: reduced ? 'none' : `opacity 400ms ease ${visible ? delay || 0 : 0}ms` });
+  const ghost = (pending) => ({ opacity: pending ? 1 : 0, transition: reduced ? 'none' : 'opacity 300ms ease' });
+  const grow = (on, delay) => ({
+    transformBox: 'fill-box',
+    transformOrigin: 'left center',
+    transform: `scaleX(${on ? 1 : 0})`,
+    transition: reduced ? 'none' : on ? `transform 650ms ${ease} ${delay}ms` : 'transform 250ms ease'
+  });
+  const label = (on, delay) => ({ opacity: on ? 1 : 0, transition: reduced ? 'none' : on ? `opacity 300ms ease ${delay + 350}ms` : 'opacity 200ms ease' });
+  const prepareOn = (i) => i === 0 || step >= 2;
+  const commitOn = (i) => (i === 0 ? step >= 1 : step >= 2);
+  const prepareAt = (i) => (i === 0 ? 0 : (i - 1) * 700);
+  const commitAt = (i) => (i === 0 ? 0 : (i - 1) * 700 + 500);
+
+  const primaryButton = {
+    backgroundColor: 'var(--sei-maroon-100)',
+    color: '#ffffff',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 14px',
+    borderRadius: '6px',
+    minWidth: '76px',
+    cursor: 'pointer'
+  };
+  const secondaryButton = (disabled) => ({
+    backgroundColor: 'rgba(128, 128, 128, 0.14)',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 12px',
+    borderRadius: '6px',
+    opacity: disabled ? 0.4 : 1,
+    cursor: disabled ? 'default' : 'pointer'
+  });
+
+  return (
+    <div ref={rootRef} className="not-prose w-full my-5">
+      <div className="rounded-xl border p-4 text-neutral-800 dark:text-neutral-200" style={{ borderColor: hairline, backgroundColor: 'rgba(128, 128, 128, 0.05)' }}>
+        <div className="overflow-x-auto">
+          <svg viewBox="0 0 860 238" role="img" aria-label="Pipelined consensus slots. Each slot has a Prepare phase and a Commit phase, and replicas begin slot s + 1 as soon as they see the Prepare message for slot s" style={{ width: '100%', minWidth: 620, height: 'auto', display: 'block' }}>
+            <defs>
+              <marker id="gsp-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
+              </marker>
+            </defs>
+            {slots.map((i) => {
+              const x = 130 + i * 105;
+              const y = 46 + i * 50;
+              return (
+                <g key={'s' + i}>
+                  <text x={x - 12} y={y + 20} fontSize="11" textAnchor="end" fill={ink} fillOpacity="0.75" style={shown(prepareOn(i), prepareAt(i))}>slot {tex(i > 0 ? 's+' + i : 's', 11)}</text>
+                  <rect x={x} y={y} width={210} height={30} rx={5} fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3" style={ghost(!prepareOn(i))} />
+                  <rect x={x + 210} y={y} width={210} height={30} rx={5} fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3" style={ghost(!commitOn(i))} />
+                  <rect x={x} y={y} width={210} height={30} rx={5} fill={accent} fillOpacity="0.16" stroke={accent} strokeWidth="1" style={grow(prepareOn(i), prepareAt(i))} />
+                  <text x={x + 105} y={y + 19} fontSize="10" textAnchor="middle" fill={ink} style={label(prepareOn(i), prepareAt(i))}>Prepare (PrepareQC)</text>
+                  <rect x={x + 210} y={y} width={210} height={30} rx={5} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.4" strokeWidth="1" style={grow(commitOn(i), commitAt(i))} />
+                  <text x={x + 315} y={y + 19} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.85" style={label(commitOn(i), commitAt(i))}>Commit (CommitQC)</text>
+                </g>
+              );
+            })}
+            <g style={shown(step >= 2)}>
+              <line x1={235} y1={40} x2={235} y2={182} stroke={accent} strokeOpacity="0.8" strokeWidth="1.2" strokeDasharray="3 3" />
+              <text x={241} y={36} fontSize="9.5" fill={ink} fillOpacity="0.7">slot {tex('s+1', 9.5)} starts once the Prepare message for slot {tex('s', 9.5)} is seen</text>
+            </g>
+
+            <g style={shown(step >= 3)}>
+              <line x1={130} y1={196} x2={340} y2={196} stroke={ink} strokeOpacity="0.5" strokeWidth="1" markerStart="url(#gsp-a)" markerEnd="url(#gsp-a)" />
+              <text x={235} y={212} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.7">1 round trip</text>
+            </g>
+            <g style={shown(step >= 3, 350)}>
+              <line x1={340} y1={196} x2={445} y2={196} stroke={accent} strokeWidth="1.4" markerEnd="url(#gsp-a)" />
+              <text x={392} y={212} fontSize="9.5" textAnchor="middle" fill={accent} fontWeight="600">+0.5 effective</text>
+            </g>
+            <text x={630} y={208} fontSize="10.5" textAnchor="middle" fill={ink} fillOpacity="0.8" style={shown(step >= 3, 700)}>steady state: one cut per 1.5 round trips</text>
+          </svg>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0" aria-live={playing ? 'off' : 'polite'}>
+            <div className="text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+              Step {step + 1} of {steps.length}
+            </div>
+            <div className="mt-0.5 text-sm font-semibold text-neutral-900 dark:text-white">{steps[step].title}</div>
+            <p className="m-0 mt-1 text-sm text-neutral-700 dark:text-neutral-300">{steps[step].text}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => go(step - 1)} disabled={step === 0} aria-label="Previous step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === 0)}>
+              Back
+            </button>
+            <button type="button" onClick={togglePlay} aria-label={playing ? 'Pause' : step >= last ? 'Replay from the start' : 'Play'} style={primaryButton}>
+              {playing ? 'Pause' : step >= last ? 'Replay' : 'Play'}
+            </button>
+            <button type="button" onClick={() => go(step + 1)} disabled={step === last} aria-label="Next step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === last)}>
+              Next
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-1.5" role="group" aria-label="Steps">
+          {steps.map((item, i) => (
+            <button
+              key={item.title}
+              type="button"
+              onClick={() => go(i)}
+              aria-label={`Step ${i + 1}: ${item.title}`}
+              aria-current={i === step ? 'step' : undefined}
+              style={{
+                width: i === step ? 22 : 8,
+                height: 8,
+                borderRadius: 9999,
+                backgroundColor: i <= step ? accent : 'rgba(128, 128, 128, 0.35)',
+                transition: reduced ? 'none' : 'width 300ms ease, background-color 300ms ease',
+                cursor: 'pointer'
+              }}
+            />
+          ))}
+        </div>
       </div>
       <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">Slots will overlap: replicas will begin slot <span className="sei-math"><var>s</var> + 1</span> as soon as they see the Prepare message for slot <var className="sei-math">s</var>. The target is an effective steady-state cadence of one committed cut per 1.5 network round trips, not per-transaction latency.</div>
     </div>
@@ -1018,6 +1603,7 @@ export const GigaStorageArchitecture = () => {
   const ink = 'currentColor';
   const accent = 'var(--sei-maroon-50)';
   const gold = 'var(--sei-diagram-gold, var(--sei-gold-100))';
+  const hairline = 'rgba(128, 128, 128, 0.25)';
   const math = 'var(--sei-font-math)';
   const tex = (expr, size, rest) => {
     const drop = size * 0.24;
@@ -1031,48 +1617,241 @@ export const GigaStorageArchitecture = () => {
     });
     return <>{parts}{rest ? <tspan dy={low ? -drop : undefined}>{rest}</tspan> : null}</>;
   };
-  return (
-    <div className="not-prose w-full my-5">
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
-        <svg viewBox="0 0 880 300" role="img" aria-label="Giga storage: RAM-first flat key-value state with WAL, tiers, and lattice-hash commitments" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
-          <defs>
-            <marker id="gsa-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
-            </marker>
-          </defs>
-          <text x={200} y={32} fontSize="12" fontWeight="600" textAnchor="middle" fill={ink}>state path</text>
-          <rect x={60} y={44} width={280} height={40} rx={7} fill={accent} fillOpacity="0.1" stroke={accent} strokeWidth="1.1" />
-          <text x={200} y={69} fontSize="10.5" textAnchor="middle" fill={ink}>execution: reads served from RAM</text>
-          <line x1={200} y1={84} x2={200} y2={106} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gsa-a)" />
-          <rect x={60} y={110} width={280} height={44} rx={7} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.45" />
-          <text x={200} y={129} fontSize="10.5" textAnchor="middle" fill={ink}>flat key-value store (LSM tree)</text>
-          <text x={200} y={145} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.6">no per-write Merkle updates</text>
-          <rect x={372} y={110} width={140} height={44} rx={7} fill={ink} fillOpacity="0.04" stroke={ink} strokeOpacity="0.35" strokeDasharray="4 3" />
-          <text x={442} y={129} fontSize="10" textAnchor="middle" fill={ink}>append-only WAL</text>
-          <text x={442} y={145} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.6">crash recovery</text>
-          <line x1={340} y1={132} x2={368} y2={132} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gsa-a)" strokeDasharray="3 3" />
-          <text x={354} y={122} fontSize="8.5" textAnchor="middle" fill={ink} fillOpacity="0.55">async</text>
-          <line x1={200} y1={154} x2={200} y2={176} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gsa-a)" />
-          <rect x={60} y={180} width={280} height={40} rx={7} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.45" />
-          <text x={200} y={200} fontSize="10.5" textAnchor="middle" fill={ink}>hot tier: local high-performance SSDs</text>
-          <line x1={200} y1={220} x2={200} y2={242} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gsa-a)" strokeDasharray="3 3" />
-          <rect x={60} y={246} width={280} height={40} rx={7} fill={ink} fillOpacity="0.03" stroke={ink} strokeOpacity="0.3" strokeDasharray="4 3" />
-          <text x={200} y={266} fontSize="10.5" textAnchor="middle" fill={ink} fillOpacity="0.85">cold tier: distributed columnar store</text>
+  const steps = [
+    {
+      title: 'Serve reads from RAM',
+      text: 'Frequently accessed state will be held in RAM, so execution reads are served from memory in the common case.'
+    },
+    {
+      title: 'Write to a flat store',
+      text: 'Every account, storage slot, and global variable will map directly to an entry in a log-structured merge (LSM) tree. Writes skip per-write Merkle path updates, so nothing is re-hashed on the write path.'
+    },
+    {
+      title: 'Persist asynchronously',
+      text: 'All disk writes will be asynchronous and exist only for durability. An append-only write-ahead log (WAL) protects them and is replayed on crash recovery.'
+    },
+    {
+      title: 'Tier by age',
+      text: 'Recent and hot data will sit on local high-performance SSDs. Historical data will move to a distributed columnar store built for analytical queries and audit workloads.'
+    },
+    {
+      title: 'Commit with a lattice hash',
+      text: <>Instead of a state root, each block's write log will be committed with LtHash, a homomorphic multiset hash, as <span className="sei-math"><var>d</var><sub><var>n</var></sub></span>. The digest updates incrementally as writes commit, in any order, with no tree walk.</>
+    },
+    {
+      title: 'Attest it and settle disputes',
+      text: <>Validators attest the compact commitment <span className="sei-math"><var>D</var><sub><var>n</var></sub></span> with two-thirds of voting power. In a dispute, divergent executors compare chunk digests, bisect the key space, and replay only the affected range.</>
+    }
+  ];
+  const last = steps.length - 1;
 
-          <text x={690} y={32} fontSize="12" fontWeight="600" textAnchor="middle" fill={ink}>commitment path</text>
-          <rect x={580} y={44} width={220} height={40} rx={7} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.45" />
-          <text x={690} y={69} fontSize="10.5" textAnchor="middle" fill={ink}>write log of block {tex('n', 10.5)}</text>
-          <line x1={690} y1={84} x2={690} y2={106} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gsa-a)" />
-          <rect x={580} y={110} width={220} height={44} rx={7} fill={accent} fillOpacity="0.1" stroke={accent} strokeWidth="1.1" />
-          <text x={690} y={129} fontSize="10.5" textAnchor="middle" fill={ink}>lattice hash {tex('d_n', 10.5, ' (LtHash)')}</text>
-          <text x={690} y={145} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.6">incremental, order-independent</text>
-          <line x1={690} y1={154} x2={690} y2={176} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gsa-a)" />
-          <rect x={580} y={180} width={220} height={40} rx={7} fill={gold} fillOpacity="0.16" stroke={gold} strokeWidth="1.1" />
-          <text x={690} y={205} fontSize="10.5" textAnchor="middle" fill={ink}>{tex('D_n', 10.5, ' attested by 2/3 voting power')}</text>
-          <rect x={580} y={246} width={220} height={40} rx={7} fill={ink} fillOpacity="0.03" stroke={ink} strokeOpacity="0.3" strokeDasharray="4 3" />
-          <text x={690} y={262} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">disputes: compare chunk digests,</text>
-          <text x={690} y={276} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">bisect, replay one range</text>
-        </svg>
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [reduced, setReduced] = useState(false);
+  const rootRef = useRef(null);
+  const playingRef = useRef(false);
+  const auto = useRef({ armed: true, resume: false });
+  playingRef.current = playing;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(query.matches);
+    update();
+    if (!query.addEventListener) return undefined;
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
+    return () => clearTimeout(timer);
+  }, [playing, step]);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry.intersectionRatio >= 0.3) {
+          const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
+          auto.current = { armed: false, resume: false };
+        } else if (!entry.isIntersecting && playingRef.current) {
+          setPlaying(false);
+          auto.current = { armed: false, resume: true };
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const go = (next) => {
+    auto.current = { armed: false, resume: false };
+    setPlaying(false);
+    setStep(Math.max(0, Math.min(last, next)));
+  };
+  const togglePlay = () => {
+    auto.current = { armed: false, resume: false };
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    setStep(step >= last ? 0 : step + 1);
+    setPlaying(true);
+  };
+
+  const ease = 'cubic-bezier(0.4, 0, 0.2, 1)';
+  const ghost = (pending) => ({ opacity: pending ? 1 : 0, transition: reduced ? 'none' : 'opacity 300ms ease' });
+  const slideIn = (visible, delay) => ({
+    opacity: visible ? 1 : 0,
+    transform: visible ? 'translate(0px, 0px)' : 'translate(0px, -8px)',
+    transition: reduced ? 'none' : `transform 500ms ${ease} ${visible ? delay || 0 : 0}ms, opacity 350ms ease ${visible ? delay || 0 : 0}ms`
+  });
+  const flow = (at) => (playing && step === at ? 'on' : undefined);
+
+  const primaryButton = {
+    backgroundColor: 'var(--sei-maroon-100)',
+    color: '#ffffff',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 14px',
+    borderRadius: '6px',
+    minWidth: '76px',
+    cursor: 'pointer'
+  };
+  const secondaryButton = (disabled) => ({
+    backgroundColor: 'rgba(128, 128, 128, 0.14)',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 12px',
+    borderRadius: '6px',
+    opacity: disabled ? 0.4 : 1,
+    cursor: disabled ? 'default' : 'pointer'
+  });
+
+  return (
+    <div ref={rootRef} className="not-prose w-full my-5">
+      <div className="rounded-xl border p-4 text-neutral-800 dark:text-neutral-200" style={{ borderColor: hairline, backgroundColor: 'rgba(128, 128, 128, 0.05)' }}>
+        <div className="overflow-x-auto">
+          <svg viewBox="0 0 880 300" role="img" aria-label="Giga storage: execution reads from RAM and writes to a flat key-value store backed by an asynchronous WAL and hot and cold tiers, while each block's write log is committed with a lattice hash that validators attest" style={{ width: '100%', minWidth: 640, height: 'auto', display: 'block' }}>
+            <defs>
+              <marker id="gsa-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
+              </marker>
+            </defs>
+            <g fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3">
+              <rect x={60} y={110} width={280} height={44} rx={7} style={ghost(step < 1)} />
+              <rect x={372} y={110} width={140} height={44} rx={7} style={ghost(step < 2)} />
+              <rect x={60} y={180} width={280} height={40} rx={7} style={ghost(step < 3)} />
+              <rect x={60} y={246} width={280} height={40} rx={7} style={ghost(step < 3)} />
+              <rect x={580} y={44} width={220} height={40} rx={7} style={ghost(step < 4)} />
+              <rect x={580} y={110} width={220} height={44} rx={7} style={ghost(step < 4)} />
+              <rect x={580} y={180} width={220} height={40} rx={7} style={ghost(step < 5)} />
+              <rect x={580} y={246} width={220} height={40} rx={7} style={ghost(step < 5)} />
+            </g>
+
+            <text x={200} y={32} fontSize="12" fontWeight="600" textAnchor="middle" fill={ink}>state path</text>
+            <rect x={60} y={44} width={280} height={40} rx={7} fill={accent} fillOpacity="0.1" stroke={accent} strokeWidth="1.1" />
+            <text x={200} y={69} fontSize="10.5" textAnchor="middle" fill={ink}>execution: reads served from RAM</text>
+            <g style={slideIn(step >= 1)}>
+              <line x1={200} y1={84} x2={200} y2={106} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gsa-a)" data-sei-flow={flow(1)} />
+              <rect x={60} y={110} width={280} height={44} rx={7} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.45" />
+              <text x={200} y={129} fontSize="10.5" textAnchor="middle" fill={ink}>flat key-value store (LSM tree)</text>
+              <text x={200} y={145} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.6">no per-write Merkle updates</text>
+            </g>
+            <g style={slideIn(step >= 2)}>
+              <line x1={340} y1={132} x2={368} y2={132} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gsa-a)" strokeDasharray="3 3" data-sei-flow={flow(2)} />
+              <text x={354} y={122} fontSize="8.5" textAnchor="middle" fill={ink} fillOpacity="0.55">async</text>
+              <rect x={372} y={110} width={140} height={44} rx={7} fill={ink} fillOpacity="0.04" stroke={ink} strokeOpacity="0.35" strokeDasharray="4 3" />
+              <text x={442} y={129} fontSize="10" textAnchor="middle" fill={ink}>append-only WAL</text>
+              <text x={442} y={145} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.6">crash recovery</text>
+            </g>
+            <g style={slideIn(step >= 3)}>
+              <line x1={200} y1={154} x2={200} y2={176} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gsa-a)" data-sei-flow={flow(3)} />
+              <rect x={60} y={180} width={280} height={40} rx={7} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.45" />
+              <text x={200} y={200} fontSize="10.5" textAnchor="middle" fill={ink}>hot tier: local high-performance SSDs</text>
+            </g>
+            <g style={slideIn(step >= 3, 450)}>
+              <line x1={200} y1={220} x2={200} y2={242} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gsa-a)" strokeDasharray="3 3" data-sei-flow={flow(3)} />
+              <rect x={60} y={246} width={280} height={40} rx={7} fill={ink} fillOpacity="0.03" stroke={ink} strokeOpacity="0.3" strokeDasharray="4 3" />
+              <text x={200} y={266} fontSize="10.5" textAnchor="middle" fill={ink} fillOpacity="0.85">cold tier: distributed columnar store</text>
+            </g>
+
+            <text x={690} y={32} fontSize="12" fontWeight="600" textAnchor="middle" fill={ink}>commitment path</text>
+            <g style={slideIn(step >= 4)}>
+              <line x1={340} y1={64} x2={576} y2={64} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gsa-a)" data-sei-flow={flow(4)} />
+              <text x={458} y={57} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.6">each block's writes</text>
+              <rect x={580} y={44} width={220} height={40} rx={7} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.45" />
+              <text x={690} y={69} fontSize="10.5" textAnchor="middle" fill={ink}>write log of block {tex('n', 10.5)}</text>
+            </g>
+            <g style={slideIn(step >= 4, 450)}>
+              <line x1={690} y1={84} x2={690} y2={106} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gsa-a)" data-sei-flow={flow(4)} />
+              <rect x={580} y={110} width={220} height={44} rx={7} fill={accent} fillOpacity="0.1" stroke={accent} strokeWidth="1.1" />
+              <text x={690} y={129} fontSize="10.5" textAnchor="middle" fill={ink}>lattice hash {tex('d_n', 10.5, ' (LtHash)')}</text>
+              <text x={690} y={145} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.6">incremental, order-independent</text>
+            </g>
+            <g style={slideIn(step >= 5)}>
+              <line x1={690} y1={154} x2={690} y2={176} stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gsa-a)" data-sei-flow={flow(5)} />
+              <rect x={580} y={180} width={220} height={40} rx={7} fill={gold} fillOpacity="0.16" stroke={gold} strokeWidth="1.1" />
+              <text x={690} y={205} fontSize="10.5" textAnchor="middle" fill={ink}>{tex('D_n', 10.5, ' attested by 2/3 voting power')}</text>
+            </g>
+            <g style={slideIn(step >= 5, 450)}>
+              <rect x={580} y={246} width={220} height={40} rx={7} fill={ink} fillOpacity="0.03" stroke={ink} strokeOpacity="0.3" strokeDasharray="4 3" />
+              <text x={690} y={262} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">disputes: compare chunk digests,</text>
+              <text x={690} y={276} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">bisect, replay one range</text>
+            </g>
+          </svg>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0" aria-live={playing ? 'off' : 'polite'}>
+            <div className="text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+              Step {step + 1} of {steps.length}
+            </div>
+            <div className="mt-0.5 text-sm font-semibold text-neutral-900 dark:text-white">{steps[step].title}</div>
+            <p className="m-0 mt-1 text-sm text-neutral-700 dark:text-neutral-300">{steps[step].text}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => go(step - 1)} disabled={step === 0} aria-label="Previous step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === 0)}>
+              Back
+            </button>
+            <button type="button" onClick={togglePlay} aria-label={playing ? 'Pause' : step >= last ? 'Replay from the start' : 'Play'} style={primaryButton}>
+              {playing ? 'Pause' : step >= last ? 'Replay' : 'Play'}
+            </button>
+            <button type="button" onClick={() => go(step + 1)} disabled={step === last} aria-label="Next step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === last)}>
+              Next
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-1.5" role="group" aria-label="Steps">
+          {steps.map((item, i) => (
+            <button
+              key={item.title}
+              type="button"
+              onClick={() => go(i)}
+              aria-label={`Step ${i + 1}: ${item.title}`}
+              aria-current={i === step ? 'step' : undefined}
+              style={{
+                width: i === step ? 22 : 8,
+                height: 8,
+                borderRadius: 9999,
+                backgroundColor: i <= step ? accent : 'rgba(128, 128, 128, 0.35)',
+                transition: reduced ? 'none' : 'width 300ms ease, background-color 300ms ease',
+                cursor: 'pointer'
+              }}
+            />
+          ))}
+        </div>
       </div>
       <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">In the proposed architecture, the write path avoids Merkle-tree updates. State lives in a RAM-first flat store with an append-only WAL. Commitments come from a homomorphic lattice hash over each block's write log.</div>
     </div>
@@ -1083,6 +1862,7 @@ export const GigaBudWindow = () => {
   const ink = 'currentColor';
   const accent = 'var(--sei-maroon-50)';
   const gold = 'var(--sei-diagram-gold, var(--sei-gold-100))';
+  const hairline = 'rgba(128, 128, 128, 0.25)';
   const leaves = ['(key a, value, n, prev)', '(key b, value, n, prev)', '(key c, value, n, prev)'];
   const math = 'var(--sei-font-math)';
   const tex = (expr, size, rest) => {
@@ -1097,52 +1877,234 @@ export const GigaBudWindow = () => {
     });
     return <>{parts}{rest ? <tspan dy={low ? -drop : undefined}>{rest}</tspan> : null}</>;
   };
-  return (
-    <div className="not-prose w-full my-5">
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
-        <svg viewBox="0 0 860 260" role="img" aria-label="Block Update Digests: per-block Merkle roots aggregated into SuperBUD windows" style={{ width: '100%', minWidth: 620, height: 'auto', display: 'block' }}>
-          <defs>
-            <marker id="gbw-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
-            </marker>
-          </defs>
-          {leaves.map((l, i) => (
-            <g key={l}>
-              <rect x={56} y={36 + i * 34} width={170} height={26} rx={5} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.4" />
-              <text x={141} y={53 + i * 34} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.85" fontFamily="var(--sei-font-mono)">{l}</text>
-              <line x1={226} y1={49 + i * 34} x2={262} y2={83} stroke={ink} strokeOpacity="0.4" strokeWidth="1" />
-            </g>
-          ))}
-          <text x={141} y={148} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">this block's writes, sorted by key</text>
-          <rect x={264} y={68} width={92} height={32} rx={6} fill={accent} fillOpacity="0.12" stroke={accent} strokeWidth="1.2" />
-          <text x={310} y={88} fontSize="10.5" textAnchor="middle" fill={ink}>root {tex('U_n', 10.5)}</text>
-          <line x1={356} y1={84} x2={392} y2={84} stroke={ink} strokeOpacity="0.5" strokeWidth="1.1" markerEnd="url(#gbw-a)" />
-          <rect x={396} y={62} width={170} height={44} rx={7} fill={gold} fillOpacity="0.16" stroke={gold} strokeWidth="1.1" />
-          <text x={481} y={81} fontSize="10" textAnchor="middle" fill={ink}>attested with {tex('D_n', 10)}</text>
-          <text x={481} y={97} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.65">same 2/3 voting-power schedule</text>
-          <rect x={598} y={54} width={222} height={60} rx={7} fill={ink} fillOpacity="0.04" stroke={ink} strokeOpacity="0.35" strokeDasharray="4 3" />
-          <text x={709} y={76} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.8">proof = Merkle path to attested {tex('U_n', 9.5, ';')}</text>
-          <text x={709} y={91} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.8">two proofs bracket an unmodified span</text>
-          <text x={709} y={106} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.8">cost scales with the block's updates</text>
+  const steps = [
+    {
+      title: "Sort the block's writes",
+      text: <>Every state entry will carry its last-modified height. For block <var className="sei-math">n</var>, each write becomes a leaf <code>(key, newValue, n, prevHeight)</code>, and the leaves are sorted by key.</>
+    },
+    {
+      title: 'Root them into a BUD',
+      text: <>The Block Update Digest <span className="sei-math"><var>U</var><sub><var>n</var></sub></span> is the Merkle root over that block's leaves only. Its cost scales with how much the block changed, not with total state size.</>
+    },
+    {
+      title: 'Attest it with the digest',
+      text: <>Validators attest <span className="sei-math"><var>U</var><sub><var>n</var></sub></span> on the same delayed two-thirds voting-power schedule as the divergence digest <span className="sei-math"><var>D</var><sub><var>n</var></sub></span>.</>
+    },
+    {
+      title: 'Prove a value',
+      text: <>A membership proof is a Merkle path to an attested <span className="sei-math"><var>U</var><sub><var>n</var></sub></span>. It certifies that <code>key</code> held <code>value</code> right after block <var className="sei-math">n</var>. Two proofs at heights <var className="sei-math">a</var> and <var className="sei-math">b</var>, where the <var className="sei-math">b</var>-leaf records predecessor <var className="sei-math">a</var>, prove the key was unmodified in between.</>
+    },
+    {
+      title: 'Cover long ranges with SuperBUDs',
+      text: <>SuperBUDs aggregate BUDs over exponentially growing windows, with branching base <var className="sei-math">e</var> and maximum level <span className="sei-math"><var>L</var><sub>max</sub></span> set by governance. The guaranteed proof window is <span className="sei-math"><var>η</var> = <var>e</var><sup><var>L</var><sub>max</sub></sup></span> blocks. Archive nodes can serve older claims, outside the protocol guarantee.</>
+    },
+    {
+      title: 'Keep proof anchors fresh',
+      text: <>Touch transactions rewrite only a key's last-modified metadata, which gives a long-untouched key a fresh proof anchor. Deletions leave tombstones, which anchor exclusion proofs and are garbage-collected after <var className="sei-math">η</var>.</>
+    }
+  ];
+  const last = steps.length - 1;
 
-          <line x1={56} y1={196} x2={830} y2={196} stroke={ink} strokeOpacity="0.4" strokeWidth="1" markerEnd="url(#gbw-a)" />
-          {Array.from({ length: 17 }, (_, i) => (
-            <line key={'t' + i} x1={70 + i * 46} y1={192} x2={70 + i * 46} y2={200} stroke={ink} strokeOpacity="0.45" strokeWidth="1" />
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [reduced, setReduced] = useState(false);
+  const rootRef = useRef(null);
+  const playingRef = useRef(false);
+  const auto = useRef({ armed: true, resume: false });
+  playingRef.current = playing;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(query.matches);
+    update();
+    if (!query.addEventListener) return undefined;
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
+    return () => clearTimeout(timer);
+  }, [playing, step]);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry.intersectionRatio >= 0.3) {
+          const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
+          auto.current = { armed: false, resume: false };
+        } else if (!entry.isIntersecting && playingRef.current) {
+          setPlaying(false);
+          auto.current = { armed: false, resume: true };
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const go = (next) => {
+    auto.current = { armed: false, resume: false };
+    setPlaying(false);
+    setStep(Math.max(0, Math.min(last, next)));
+  };
+  const togglePlay = () => {
+    auto.current = { armed: false, resume: false };
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    setStep(step >= last ? 0 : step + 1);
+    setPlaying(true);
+  };
+
+  const ease = 'cubic-bezier(0.4, 0, 0.2, 1)';
+  const shown = (visible, delay) => ({ opacity: visible ? 1 : 0, transition: reduced ? 'none' : `opacity 400ms ease ${visible ? delay || 0 : 0}ms` });
+  const ghost = (pending) => ({ opacity: pending ? 1 : 0, transition: reduced ? 'none' : 'opacity 300ms ease' });
+  const slideIn = (visible, delay) => ({
+    opacity: visible ? 1 : 0,
+    transform: visible ? 'translate(0px, 0px)' : 'translate(-10px, 0px)',
+    transition: reduced ? 'none' : `transform 500ms ${ease} ${visible ? delay || 0 : 0}ms, opacity 350ms ease ${visible ? delay || 0 : 0}ms`
+  });
+  const flow = (at) => (playing && step === at ? 'on' : undefined);
+
+  const primaryButton = {
+    backgroundColor: 'var(--sei-maroon-100)',
+    color: '#ffffff',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 14px',
+    borderRadius: '6px',
+    minWidth: '76px',
+    cursor: 'pointer'
+  };
+  const secondaryButton = (disabled) => ({
+    backgroundColor: 'rgba(128, 128, 128, 0.14)',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 12px',
+    borderRadius: '6px',
+    opacity: disabled ? 0.4 : 1,
+    cursor: disabled ? 'default' : 'pointer'
+  });
+
+  return (
+    <div ref={rootRef} className="not-prose w-full my-5">
+      <div className="rounded-xl border p-4 text-neutral-800 dark:text-neutral-200" style={{ borderColor: hairline, backgroundColor: 'rgba(128, 128, 128, 0.05)' }}>
+        <div className="overflow-x-auto">
+          <svg viewBox="0 0 860 260" role="img" aria-label="Block Update Digests: a block's sorted writes form a Merkle root U_n that validators attest, proofs are Merkle paths to it, and SuperBUDs aggregate roots over exponentially sized windows" style={{ width: '100%', minWidth: 620, height: 'auto', display: 'block' }}>
+            <defs>
+              <marker id="gbw-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
+              </marker>
+            </defs>
+            <g fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3">
+              <rect x={264} y={68} width={92} height={32} rx={6} style={ghost(step < 1)} />
+              <rect x={396} y={62} width={170} height={44} rx={7} style={ghost(step < 2)} />
+              <rect x={598} y={54} width={222} height={60} rx={7} style={ghost(step < 3)} />
+            </g>
+
+            <text x={141} y={26} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">this block's writes, sorted by key</text>
+            {leaves.map((l, i) => (
+              <g key={l}>
+                <rect x={56} y={36 + i * 34} width={170} height={26} rx={5} fill={ink} fillOpacity="0.05" stroke={ink} strokeOpacity="0.4" />
+                <text x={141} y={53 + i * 34} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.85" fontFamily="var(--sei-font-mono)">{l}</text>
+                <line x1={226} y1={49 + i * 34} x2={262} y2={83} stroke={ink} strokeOpacity="0.4" strokeWidth="1" style={shown(step >= 1, i * 120)} data-sei-flow={flow(1)} />
+              </g>
+            ))}
+            <g style={slideIn(step >= 1, 350)}>
+              <rect x={264} y={68} width={92} height={32} rx={6} fill={accent} fillOpacity="0.12" stroke={accent} strokeWidth="1.2" />
+              <text x={310} y={88} fontSize="10.5" textAnchor="middle" fill={ink}>root {tex('U_n', 10.5)}</text>
+            </g>
+            <g style={slideIn(step >= 2)}>
+              <line x1={356} y1={84} x2={392} y2={84} stroke={ink} strokeOpacity="0.5" strokeWidth="1.1" markerEnd="url(#gbw-a)" data-sei-flow={flow(2)} />
+              <rect x={396} y={62} width={170} height={44} rx={7} fill={gold} fillOpacity="0.16" stroke={gold} strokeWidth="1.1" />
+              <text x={481} y={81} fontSize="10" textAnchor="middle" fill={ink}>attested with {tex('D_n', 10)}</text>
+              <text x={481} y={97} fontSize="9" textAnchor="middle" fill={ink} fillOpacity="0.65">same 2/3 voting-power schedule</text>
+            </g>
+            <g style={slideIn(step >= 3)}>
+              <line x1={566} y1={84} x2={594} y2={84} stroke={ink} strokeOpacity="0.5" strokeWidth="1.1" markerEnd="url(#gbw-a)" data-sei-flow={flow(3)} />
+              <rect x={598} y={54} width={222} height={60} rx={7} fill={ink} fillOpacity="0.04" stroke={ink} strokeOpacity="0.35" strokeDasharray="4 3" />
+              <text x={709} y={76} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.8">proof = Merkle path to attested {tex('U_n', 9.5, ';')}</text>
+              <text x={709} y={91} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.8">two proofs bracket an unmodified span</text>
+              <text x={709} y={106} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.8">cost scales with the block's updates</text>
+            </g>
+
+            <g style={shown(step >= 4)}>
+              <line x1={56} y1={196} x2={830} y2={196} stroke={ink} strokeOpacity="0.4" strokeWidth="1" markerEnd="url(#gbw-a)" />
+              {Array.from({ length: 17 }, (_, i) => (
+                <line key={'t' + i} x1={70 + i * 46} y1={192} x2={70 + i * 46} y2={200} stroke={ink} strokeOpacity="0.45" strokeWidth="1" />
+              ))}
+              <text x={70} y={214} fontSize="9" fill={ink} fillOpacity="0.55">blocks</text>
+            </g>
+            {[0, 1, 2, 3].map((i) => (
+              <path key={'w1' + i} d={`M ${70 + i * 184} 186 L ${70 + i * 184} 180 L ${208 + i * 184} 180 L ${208 + i * 184} 186`} fill="none" stroke={accent} strokeWidth="1.2" style={slideIn(step >= 4, 250 + i * 180)} />
+            ))}
+            <text x={139} y={172} fontSize="9" textAnchor="middle" fill={accent} style={shown(step >= 4, 300)}>SuperBUD, {tex('e', 9)} blocks</text>
+            <g style={shown(step >= 4, 1100)}>
+              <path d="M 70 162 L 70 154 L 806 154 L 806 162" fill="none" stroke={accent} strokeOpacity="0.7" strokeWidth="1.2" strokeDasharray="5 4" />
+              <text x={438} y={146} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">
+                guaranteed proof window: the last {tex('e', 9.5)}
+                <tspan fontFamily={math} fontSize={8} fontStyle="italic" dy={-4}>L</tspan>
+                <tspan fontFamily={math} fontSize={6.5} dy={1.5}>max</tspan>
+                <tspan dy={2.5}> blocks (governance-set); older claims need archive nodes</tspan>
+              </text>
+            </g>
+            <text x={520} y={232} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6" style={shown(step >= 5)}>touch transactions refresh a stale key's anchor; deletions leave tombstones for exclusion proofs</text>
+          </svg>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0" aria-live={playing ? 'off' : 'polite'}>
+            <div className="text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+              Step {step + 1} of {steps.length}
+            </div>
+            <div className="mt-0.5 text-sm font-semibold text-neutral-900 dark:text-white">{steps[step].title}</div>
+            <p className="m-0 mt-1 text-sm text-neutral-700 dark:text-neutral-300">{steps[step].text}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => go(step - 1)} disabled={step === 0} aria-label="Previous step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === 0)}>
+              Back
+            </button>
+            <button type="button" onClick={togglePlay} aria-label={playing ? 'Pause' : step >= last ? 'Replay from the start' : 'Play'} style={primaryButton}>
+              {playing ? 'Pause' : step >= last ? 'Replay' : 'Play'}
+            </button>
+            <button type="button" onClick={() => go(step + 1)} disabled={step === last} aria-label="Next step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === last)}>
+              Next
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-1.5" role="group" aria-label="Steps">
+          {steps.map((item, i) => (
+            <button
+              key={item.title}
+              type="button"
+              onClick={() => go(i)}
+              aria-label={`Step ${i + 1}: ${item.title}`}
+              aria-current={i === step ? 'step' : undefined}
+              style={{
+                width: i === step ? 22 : 8,
+                height: 8,
+                borderRadius: 9999,
+                backgroundColor: i <= step ? accent : 'rgba(128, 128, 128, 0.35)',
+                transition: reduced ? 'none' : 'width 300ms ease, background-color 300ms ease',
+                cursor: 'pointer'
+              }}
+            />
           ))}
-          <text x={70} y={214} fontSize="9" fill={ink} fillOpacity="0.55">blocks</text>
-          {[0, 1, 2, 3].map((i) => (
-            <path key={'w1' + i} d={`M ${70 + i * 184} 186 L ${70 + i * 184} 180 L ${208 + i * 184} 180 L ${208 + i * 184} 186`} fill="none" stroke={accent} strokeWidth="1.2" />
-          ))}
-          <text x={139} y={172} fontSize="9" textAnchor="middle" fill={accent}>SuperBUD, {tex('e', 9)} blocks</text>
-          <path d="M 70 162 L 70 154 L 806 154 L 806 162" fill="none" stroke={accent} strokeOpacity="0.7" strokeWidth="1.2" strokeDasharray="5 4" />
-          <text x={438} y={146} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.75">
-            guaranteed proof window: the last {tex('e', 9.5)}
-            <tspan fontFamily={math} fontSize={8} fontStyle="italic" dy={-4}>L</tspan>
-            <tspan fontFamily={math} fontSize={6.5} dy={1.5}>max</tspan>
-            <tspan dy={2.5}> blocks (governance-set); older claims need archive nodes</tspan>
-          </text>
-          <text x={520} y={232} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">touch transactions refresh a stale key's anchor; deletions leave tombstones for exclusion proofs</text>
-        </svg>
+        </div>
       </div>
       <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">Every block will get a Merkle root over only its own updates. SuperBUDs will aggregate those roots over exponentially sized windows so provers can cover long ranges with a few digests.</div>
     </div>
@@ -1878,31 +2840,201 @@ export const GigaFeeSplit = () => {
   const ink = 'currentColor';
   const accent = 'var(--sei-maroon-50)';
   const gold = 'var(--sei-diagram-gold, var(--sei-gold-100))';
+  const hairline = 'rgba(128, 128, 128, 0.25)';
   const parts = [
     { x: 60, w: 300, label: 'execution fee', sub: '1559-style base fee', to: 'pays for gas actually consumed', c: null },
-    { x: 360, w: 240, label: 'ordering fee (tip)', sub: 'buys a position in the order', to: 'socialised: epoch pool, stake x liveness', c: 'accent' },
+    { x: 360, w: 240, label: 'ordering fee (tip)', sub: 'buys a position in the order', to: 'socialised: epoch pool, stake × liveness', c: 'accent' },
     { x: 600, w: 200, label: 'distribution fee', sub: 'prices duplicate copies', to: 'only one copy executes; partial refund', c: 'gold' }
   ];
+
+  const steps = [
+    {
+      title: 'Execution fee',
+      text: <>An EIP-1559-style dynamic base fee will pay for the gas the transaction consumes. <code>eth_feeHistory</code> and <code>eth_maxPriorityFeePerGas</code> will remain your estimation tools.</>
+    },
+    {
+      title: 'Ordering fee',
+      text: 'The priority fee will buy a position in the merged order. Lanes in each committed cut will be ordered by their highest included tip, so a higher tip buys earlier execution.'
+    },
+    {
+      title: 'Distribution fee',
+      text: 'Each duplicate copy that you submit for censorship resistance will pay a distribution fee. Only one copy executes, and the other copies get part of the tip back.'
+    },
+    {
+      title: 'Tips are socialised',
+      text: 'Priority fees will be pooled per epoch and distributed to validators by stake and liveness. The proposer that carried the transaction is not paid directly.'
+    }
+  ];
+  const last = steps.length - 1;
+
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [reduced, setReduced] = useState(false);
+  const rootRef = useRef(null);
+  const playingRef = useRef(false);
+  const auto = useRef({ armed: true, resume: false });
+  playingRef.current = playing;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(query.matches);
+    update();
+    if (!query.addEventListener) return undefined;
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    const timer = setTimeout(() => setStep(step >= last ? 0 : step + 1), step >= last ? 3000 : step === 0 ? 800 : 2000);
+    return () => clearTimeout(timer);
+  }, [playing, step]);
+
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry.intersectionRatio >= 0.3) {
+          const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if ((auto.current.armed && !reduceMotion) || auto.current.resume) setPlaying(true);
+          auto.current = { armed: false, resume: false };
+        } else if (!entry.isIntersecting && playingRef.current) {
+          setPlaying(false);
+          auto.current = { armed: false, resume: true };
+        }
+      },
+      { threshold: [0, 0.35] }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const go = (next) => {
+    auto.current = { armed: false, resume: false };
+    setPlaying(false);
+    setStep(Math.max(0, Math.min(last, next)));
+  };
+  const togglePlay = () => {
+    auto.current = { armed: false, resume: false };
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    setStep(step >= last ? 0 : step + 1);
+    setPlaying(true);
+  };
+
+  const ease = 'cubic-bezier(0.4, 0, 0.2, 1)';
+  const shown = (visible, delay) => ({ opacity: visible ? 1 : 0, transition: reduced ? 'none' : `opacity 400ms ease ${visible ? delay || 0 : 0}ms` });
+  const ghost = (pending) => ({ opacity: pending ? 1 : 0, transition: reduced ? 'none' : 'opacity 300ms ease' });
+  const slideIn = (visible, delay) => ({
+    opacity: visible ? 1 : 0,
+    transform: visible ? 'translate(0px, 0px)' : 'translate(0px, -10px)',
+    transition: reduced ? 'none' : `transform 500ms ${ease} ${visible ? delay || 0 : 0}ms, opacity 350ms ease ${visible ? delay || 0 : 0}ms`
+  });
+
+  const primaryButton = {
+    backgroundColor: 'var(--sei-maroon-100)',
+    color: '#ffffff',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 14px',
+    borderRadius: '6px',
+    minWidth: '76px',
+    cursor: 'pointer'
+  };
+  const secondaryButton = (disabled) => ({
+    backgroundColor: 'rgba(128, 128, 128, 0.14)',
+    fontFamily: 'var(--sei-font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    padding: '6px 12px',
+    borderRadius: '6px',
+    opacity: disabled ? 0.4 : 1,
+    cursor: disabled ? 'default' : 'pointer'
+  });
+
   return (
-    <div className="not-prose w-full my-5">
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white/60 dark:bg-neutral-900/40 p-4 text-neutral-800 dark:text-neutral-200">
-        <svg viewBox="0 0 860 190" role="img" aria-label="The three components of a Giga transaction fee" style={{ width: '100%', minWidth: 620, height: 'auto', display: 'block' }}>
-          {parts.map((p) => {
-            const fill = p.c === 'accent' ? accent : p.c === 'gold' ? gold : ink;
-            const op = p.c ? 0.16 : 0.06;
-            return (
-              <g key={p.label}>
-                <rect x={p.x} y={46} width={p.w - 8} height={44} rx={7} fill={fill} fillOpacity={op} stroke={fill} strokeOpacity={p.c ? 0.9 : 0.4} strokeWidth="1.1" />
-                <text x={p.x + (p.w - 8) / 2} y={65} fontSize="11" textAnchor="middle" fontWeight="600" fill={ink}>{p.label}</text>
-                <text x={p.x + (p.w - 8) / 2} y={81} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">{p.sub}</text>
-                <line x1={p.x + (p.w - 8) / 2} y1={94} x2={p.x + (p.w - 8) / 2} y2={112} stroke={ink} strokeOpacity="0.35" strokeWidth="1" />
-                <text x={p.x + (p.w - 8) / 2} y={128} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.8">{p.to}</text>
-              </g>
-            );
-          })}
-          <text x={60} y={30} fontSize="11.5" fontWeight="600" fill={ink}>one transaction, three priced things</text>
-          <text x={430} y={166} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.6">the protocol pools tips and does not pay the carrying proposer directly</text>
-        </svg>
+    <div ref={rootRef} className="not-prose w-full my-5">
+      <div className="rounded-xl border p-4 text-neutral-800 dark:text-neutral-200" style={{ borderColor: hairline, backgroundColor: 'rgba(128, 128, 128, 0.05)' }}>
+        <div className="overflow-x-auto">
+          <svg viewBox="0 0 860 226" role="img" aria-label="One Giga transaction pays three fees: an execution fee for gas, an ordering fee that buys a position and is socialised across validators, and a distribution fee on duplicate copies" style={{ width: '100%', minWidth: 620, height: 'auto', display: 'block' }}>
+            <defs>
+              <marker id="gfs-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill={ink} fillOpacity="0.6" />
+              </marker>
+            </defs>
+            <rect x={345} y={12} width={170} height={30} rx={15} fill={ink} fillOpacity="0.06" stroke={ink} strokeOpacity="0.45" />
+            <text x={430} y={31} fontSize="10.5" textAnchor="middle" fill={ink}>one signed transaction</text>
+            {parts.map((p, k) => {
+              const fill = p.c === 'accent' ? accent : p.c === 'gold' ? gold : ink;
+              const cx = p.x + (p.w - 8) / 2;
+              return (
+                <g key={p.label}>
+                  <rect x={p.x} y={76} width={p.w - 8} height={44} rx={7} fill="none" stroke={ink} strokeOpacity="0.18" strokeDasharray="3 3" style={ghost(step < k)} />
+                  <path d={`M 430 42 C 430 60, ${cx} 52, ${cx} 72`} fill="none" stroke={ink} strokeOpacity="0.45" strokeWidth="1.1" markerEnd="url(#gfs-a)" style={shown(step >= k)} data-sei-flow={playing && step === k ? 'on' : undefined} />
+                  <g style={slideIn(step >= k, 250)}>
+                    <rect x={p.x} y={76} width={p.w - 8} height={44} rx={7} fill={fill} fillOpacity={p.c ? 0.16 : 0.06} stroke={fill} strokeOpacity={p.c ? 0.9 : 0.4} strokeWidth={step === 3 && k === 1 ? 1.8 : 1.1} style={{ transition: reduced ? 'none' : 'stroke-width 400ms ease' }} />
+                    <text x={cx} y={95} fontSize="11" textAnchor="middle" fontWeight="600" fill={ink}>{p.label}</text>
+                    <text x={cx} y={111} fontSize="9.5" textAnchor="middle" fill={ink} fillOpacity="0.65">{p.sub}</text>
+                  </g>
+                  <g style={shown(step >= k, 650)}>
+                    <line x1={cx} y1={124} x2={cx} y2={140} stroke={ink} strokeOpacity="0.35" strokeWidth="1" />
+                    <text x={cx} y={156} fontSize="9.5" textAnchor="middle" fill={step === 3 && k === 1 ? accent : ink} fillOpacity={step === 3 && k === 1 ? 1 : 0.8} fontWeight={step === 3 && k === 1 ? '600' : '400'}>{p.to}</text>
+                  </g>
+                </g>
+              );
+            })}
+            <text x={430} y={200} fontSize="10" textAnchor="middle" fill={ink} fillOpacity="0.7" style={shown(step >= 3, 200)}>the protocol pools tips and does not pay the carrying proposer directly</text>
+          </svg>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0" aria-live={playing ? 'off' : 'polite'}>
+            <div className="text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+              Step {step + 1} of {steps.length}
+            </div>
+            <div className="mt-0.5 text-sm font-semibold text-neutral-900 dark:text-white">{steps[step].title}</div>
+            <p className="m-0 mt-1 text-sm text-neutral-700 dark:text-neutral-300">{steps[step].text}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => go(step - 1)} disabled={step === 0} aria-label="Previous step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === 0)}>
+              Back
+            </button>
+            <button type="button" onClick={togglePlay} aria-label={playing ? 'Pause' : step >= last ? 'Replay from the start' : 'Play'} style={primaryButton}>
+              {playing ? 'Pause' : step >= last ? 'Replay' : 'Play'}
+            </button>
+            <button type="button" onClick={() => go(step + 1)} disabled={step === last} aria-label="Next step" className="text-neutral-800 dark:text-neutral-200" style={secondaryButton(step === last)}>
+              Next
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-1.5" role="group" aria-label="Steps">
+          {steps.map((item, i) => (
+            <button
+              key={item.title}
+              type="button"
+              onClick={() => go(i)}
+              aria-label={`Step ${i + 1}: ${item.title}`}
+              aria-current={i === step ? 'step' : undefined}
+              style={{
+                width: i === step ? 22 : 8,
+                height: 8,
+                borderRadius: 9999,
+                backgroundColor: i <= step ? accent : 'rgba(128, 128, 128, 0.35)',
+                transition: reduced ? 'none' : 'width 300ms ease, background-color 300ms ease',
+                cursor: 'pointer'
+              }}
+            />
+          ))}
+        </div>
       </div>
       <div className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">Execution, ordering, and duplicate distribution will be priced separately. The tip will be strictly enforced for ordering and then socialised across the validator set.</div>
     </div>
