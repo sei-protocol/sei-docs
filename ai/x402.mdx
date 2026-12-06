@@ -4,6 +4,9 @@ sidebarTitle: 'x402 Protocol'
 description: 'Implement HTTP micropayments on Sei using x402 v2 for API monetization and digital services.'
 keywords: ['x402', 'x402 v2', 'micropayments', 'HTTP 402', 'API monetization', 'Sei', 'payments', 'USDC', 'web3 payments']
 ---
+
+import { X402PaymentFlow } from '/snippets/x402-diagrams.jsx';
+
 x402 is an open protocol for HTTP-native payments. It lets clients pay for APIs, data, content, and other web resources through the standard `402 Payment Required` flow. A service can charge for a single request. The buyer does not have to create an account, manage a subscription, or negotiate a separate billing integration.
 
 When a client requests a paid resource, the server responds with the price and payment terms. The client signs a payment authorization and retries the same request. The server verifies and settles the payment before it returns the resource.
@@ -30,36 +33,19 @@ Three components take part in an x402 payment:
 - The **resource server** defines the price, validates the payment, and returns the protected resource.
 - A **facilitator** can verify the authorization, submit the payment onchain, and return the settlement result. You can use a facilitator service, run your own, or settle payments directly.
 
-<Steps>
-<Step title="Request the resource">
-The client sends a normal HTTP request to the paid endpoint.
-</Step>
-<Step title="Receive the payment requirements">
-The server returns `402 Payment Required`. Its `PAYMENT-REQUIRED` header describes the accepted scheme, amount, asset, network, recipient, and resource.
-</Step>
-<Step title="Authorize payment">
-The client selects an accepted payment option and signs the payment payload with its wallet.
-</Step>
-<Step title="Retry the request">
-The client sends the request again with the signed payload in the `PAYMENT-SIGNATURE` header. The x402 Fetch and Axios adapters automate this retry.
-</Step>
-<Step title="Verify and settle">
-The resource server verifies the payload against its payment requirements. It then settles directly or asks a facilitator to submit the payment onchain.
-</Step>
-<Step title="Return the resource">
-After successful settlement, the server returns the requested data and includes settlement details in the `PAYMENT-RESPONSE` header.
-</Step>
-</Steps>
+The diagram steps through one paid request with the values from the [Express example](#protect-an-express-route) below: `0.001` USDC for `GET /weather` on Sei Testnet.
+
+<X402PaymentFlow />
 
 ### Payment headers
 
-| Header | Direction | Purpose |
-| --- | --- | --- |
-| `PAYMENT-REQUIRED` | Server to client | Describes the payment options accepted for the resource |
-| `PAYMENT-SIGNATURE` | Client to server | Carries the signed payment payload |
-| `PAYMENT-RESPONSE` | Server to client | Reports the settlement result |
+| Header | Direction | When | Purpose |
+| --- | --- | --- | --- |
+| `PAYMENT-REQUIRED` | Server to client | In the `402 Payment Required` response | Describes the accepted payment options: scheme, amount, asset, network, recipient, and resource |
+| `PAYMENT-SIGNATURE` | Client to server | On the retried request | Carries the signed payment payload |
+| `PAYMENT-RESPONSE` | Server to client | With the resource, after settlement | Reports the settlement result |
 
-The header values contain Base64-encoded JSON. The x402 SDK encodes and decodes them for you.
+The header values contain Base64-encoded JSON. The x402 SDK encodes and decodes them for you, and the x402 Fetch and Axios adapters automate the retry.
 
 ### Payment schemes
 
