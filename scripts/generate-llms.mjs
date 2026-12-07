@@ -180,7 +180,7 @@ const LLMS_SECTION_ORDER = [
 		match: (p) => p.startsWith('/evm'),
 		overview: [
 			"Sei EVM is fully compatible with Ethereum. Standard Solidity contracts deploy without modification. All Ethereum tooling (Hardhat, Foundry, wagmi, ethers.js, viem, RainbowKit) works as-is. Transactions that touch independent state execute concurrently.",
-			'Precompiled contracts at fixed addresses expose native Sei functionality to the EVM. This includes staking, governance, distribution, JSON parsing, P256 verification, and Solo migration claims. The native Oracle precompile is retired, and the IBC precompile is non-functional because IBC is disabled.',
+			'Precompiled contracts at fixed addresses expose native Sei functionality to the EVM. This includes staking, governance, distribution, JSON parsing, and Solo migration claims. The native Oracle precompile is retired, and the IBC precompile is non-functional because IBC is disabled. The v6.9 upgrade retires the P256 precompile at 0x0000000000000000000000000000000000001011. To verify P-256 signatures, use the standard EIP-7951 P256VERIFY precompile at 0x0000000000000000000000000000000000000100, which v6.9 adds with Osaka.',
 			'Native USDC: Sei Mainnet 0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392, Sei Testnet 0x4fCF1784B31630811181f670Aea7A7bEF803eaED (6 decimals).'
 		].join('\n\n')
 	},

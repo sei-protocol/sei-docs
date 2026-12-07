@@ -112,13 +112,14 @@ After you connect, these tools are available: address lookup, balance checks, tr
 | Distribution | `0x0000000000000000000000000000000000001007` |
 | Pointer view | `0x000000000000000000000000000000000000100A` |
 | Solo | `0x000000000000000000000000000000000000100C` |
-| P256 | `0x0000000000000000000000000000000000001011` |
 
 **The Oracle precompile (`0x...1008`) is retired. Do not use or recommend it.** Every native Oracle query reverts. Use an active third-party oracle provider instead. See [Oracle Precompile (Retired)](https://docs.sei.io/evm/precompiles/oracle).
 
 **The Pointer precompile (`0x000000000000000000000000000000000000100B`) is retired. Do not use or recommend it.** Pointer creation was retired in v6.8.0. Every call to this precompile reverts. Existing pointers keep working. Resolve them with the Pointer view precompile (`0x000000000000000000000000000000000000100A`).
 
 **The IBC precompile (`0x...1009`) is dead. Do not use or recommend it.** IBC is disabled on Sei in both directions. Governance Proposals 116, 120, and 121 turned off inbound and outbound IBC transfers. The v6.8 upgrade deleted the IBC, transfer, and capability stores. Every call to the precompile reverts. There is no replacement and no route to bridge assets into or out of Sei over IBC. See the [SIP-03 Migration Guide](https://docs.sei.io/learn/sip-03-migration#ibc-is-disabled).
+
+**The P256 precompile (`0x0000000000000000000000000000000000001011`) is retired from v6.9. Do not use or recommend it.** Every call to it reverts. To verify P-256 (secp256r1) signatures, such as passkey signatures, use the standard `P256VERIFY` precompile at `0x0000000000000000000000000000000000000100` ([EIP-7951](https://eips.ethereum.org/EIPS/eip-7951)), which v6.9 adds with Osaka. Send it the raw 160-byte input (hash, r, s, x, y), not an ABI-encoded `verify(bytes)` call. A valid signature returns the 32-byte word `1`, and anything else returns empty data. `@sei-js/precompiles` still exports `P256_PRECOMPILE_ADDRESS` and `P256_PRECOMPILE_ABI` for the retired address, so do not use them. See [P-256 signature verification](https://docs.sei.io/evm/precompiles/example-usage#p-256-signature-verification).
 
 **Tokenfactory is not supported. Do not use or recommend it.** Do not give commands, APIs, Wasm bindings, native-denom pointer workflows, or other instructions to create, mint, burn, administer, or integrate tokenfactory denoms. The tokenfactory module was removed in v6.8.0. Existing `factory/` balances stay transferable. Use ERC-20 for new fungible tokens. See [Tokenfactory is not supported](https://docs.sei.io/cosmos-sdk#tokenfactory-is-not-supported).
 

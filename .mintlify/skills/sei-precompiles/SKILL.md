@@ -10,9 +10,10 @@ description: >
   "associate my sei1 and 0x addresses", "look up the ERC20 pointer for a native or CW20 token",
   "register an EVM pointer for an existing CW20", "is the Sei oracle precompile still live",
   "can I still use the IBC precompile", "@sei-js/precompiles addresses and ABIs".
-  Covers calling Sei's native precompiles (Staking, Governance, Distribution, JSON, P256,
-  Addr, Bank, Pointer/PointerView, Solo) from Solidity and viem/ethers, which retired
-  precompiles (Oracle, IBC) not to call, and cross-VM pointers for existing assets.
+  Covers calling Sei's native precompiles (Staking, Governance, Distribution, JSON, Addr,
+  Bank, Pointer/PointerView, Solo) from Solidity and viem/ethers, which retired precompiles
+  (Oracle, IBC, P256) not to call, the standard P256VERIFY precompile for passkey
+  signatures, and cross-VM pointers for existing assets.
 license: MIT
 compatibility: Requires @sei-js/precompiles; Solidity 0.8.x or viem/ethers v6
 metadata:
@@ -24,13 +25,14 @@ metadata:
 
 # Sei precompiles
 
-This skill makes the agent precise at calling Sei's native precompiles — fixed-address contracts deployed by the protocol that expose native chain logic (staking, governance, distribution, address association, cross-VM pointers) plus JSON parsing and P-256 signature verification to the EVM. Precompiles behave like ordinary contracts from Solidity/viem/ethers but execute privileged native code efficiently. Use `@sei-js/precompiles` for addresses and ABIs. Examples default to Sei Testnet (EVM chain ID 1328, `seiTestnet` in `viem/chains`); Sei Mainnet (chain ID 1329, `sei`) is the production target.
+This skill makes the agent precise at calling Sei's native precompiles — fixed-address contracts deployed by the protocol that expose native chain logic (staking, governance, distribution, address association, cross-VM pointers) plus JSON parsing to the EVM. Precompiles behave like ordinary contracts from Solidity/viem/ethers but execute privileged native code efficiently. Use `@sei-js/precompiles` for addresses and ABIs. Examples default to Sei Testnet (EVM chain ID 1328, `seiTestnet` in `viem/chains`); Sei Mainnet (chain ID 1329, `sei`) is the production target.
 
 ## Critical facts
 
-- **Addresses are fixed** (40-hex, left-padded): Bank `0x...1001` · CosmWasm `0x...1002` · JSON `0x...1003` · Addr `0x...1004` · Staking `0x...1005` · Governance `0x...1006` · Distribution `0x...1007` · Oracle `0x...1008` (retired) · IBC `0x...1009` (do not use) · PointerView `0x...100A` · Pointer `0x...100B` · Solo `0x...100C` · P256Verify `0x...1011`. Import them from `@sei-js/precompiles` rather than hardcoding. The live ABIs are in `sei-chain` under `precompiles/<name>/abi.json`.
+- **Addresses are fixed** (40-hex, left-padded): Bank `0x...1001` · CosmWasm `0x...1002` · JSON `0x...1003` · Addr `0x...1004` · Staking `0x...1005` · Governance `0x...1006` · Distribution `0x...1007` · Oracle `0x...1008` (retired) · IBC `0x...1009` (do not use) · PointerView `0x...100A` · Pointer `0x...100B` · Solo `0x...100C` · P256 `0x...1011` (retired from v6.9). Import them from `@sei-js/precompiles` rather than hardcoding. The live ABIs are in `sei-chain` under `precompiles/<name>/abi.json`.
 - **The Oracle precompile (`0x...1008`) is retired** — it was shut off in July 2026 and queries now revert. It is not a data source: do not call it, and treat any code that reads it as broken. Use a third-party oracle instead — see https://docs.sei.io/learn/oracles.
 - **The IBC precompile (`0x...1009`) cannot succeed.** IBC is disabled on Sei in both directions (Proposals 116 and 120 inbound, Proposal 121 outbound), so its `transfer` reverts. Do not call it in new contracts or present it as a way to move assets; existing `ibc/...` balances stay usable within Sei.
+- **The P256 precompile (`0x...1011`) is retired from v6.9.** Every call reverts with `p256 precompile is retired; use the EIP-7951 P256VERIFY precompile at 0x0000000000000000000000000000000000000100`. Do not call it, and do not use the `P256_*` exports that `@sei-js/precompiles` still ships. Verify P-256 signatures with the standard `P256VERIFY` precompile instead (see the P-256 section below).
 - **Precompiles only exist on a real Sei network.** They are native code in the Sei node, so a plain local EVM (Hardhat node, `forge test`) has nothing at these addresses, and a Foundry, Hardhat, or anvil fork copies Sei's state but not these implementations — calls fail in both. Test precompile calls on Sei Testnet or a local `seid` node, and place a mock at the address in unit tests (Foundry `vm.etch`, Hardhat `hardhat_setCode`). Endpoints: https://docs.sei.io/evm/networks.
 - **Staking decimal asymmetry (the #1 footgun).** `delegate()` reads `msg.value` in 18-decimal wei (`1 SEI = 1e18 wei`); `undelegate()` / `redelegate()` take the amount in 6-decimal usei (`1 SEI = 1,000,000 usei`). The asymmetry is intentional — match each signature exactly. Unbonding takes 21 days; delegators share proportionally in validator slashing.
 - **No approvals, and events are emitted.** Precompiles never use the ERC20 approve pattern — value goes in as `msg.value` (payable) or as parameters. All precompiles emit events; index them with `eth_getLogs` or The Graph.
@@ -53,7 +55,7 @@ import {
   JSON_PRECOMPILE_ADDRESS, JSON_PRECOMPILE_ABI,
   ADDRESS_PRECOMPILE_ADDRESS, ADDRESS_PRECOMPILE_ABI,
   POINTERVIEW_PRECOMPILE_ADDRESS, POINTERVIEW_PRECOMPILE_ABI,
-} from '@sei-js/precompiles'; // BANK_*, POINTER_*, and P256_* are exported too
+} from '@sei-js/precompiles'; // BANK_* and POINTER_* are exported too; skip P256_*, which targets the retired precompile
 
 // ethers v6 — signer from the connected wallet (atlantic-2 while testing)
 import { ethers } from 'ethers';
@@ -216,21 +218,16 @@ const payload = ethers.toUtf8Bytes('{"price": "1234000000000000000000"}');
 const price = await json.extractAsUint256(payload, 'price'); // 1234000000000000000000n
 ```
 
-## P256 verification (passkeys)
+## P-256 verification (passkeys)
 
-The P256 precompile (`0x...1011`) verifies NIST P-256 (secp256r1) signatures — the curve used by WebAuthn/passkeys (Touch ID, Face ID, hardware keys), Apple/Google platform credentials, HSMs, and ERC-4337 passkey smart accounts. It is a different curve from Ethereum's secp256k1 (`ecrecover`).
+The standard `P256VERIFY` precompile at `0x0000000000000000000000000000000000000100` ([EIP-7951](https://eips.ethereum.org/EIPS/eip-7951), added with Osaka in v6.9) verifies NIST P-256 (secp256r1) signatures — the curve used by WebAuthn/passkeys (Touch ID, Face ID, hardware keys), Apple/Google platform credentials, HSMs, and ERC-4337 passkey smart accounts. It is a different curve from Ethereum's secp256k1 (`ecrecover`). It has no ABI: send the raw 160 bytes `hash ‖ r ‖ s ‖ x ‖ y`. A valid signature returns the 32-byte word `1`; an invalid signature or malformed input returns empty data without reverting. Each call costs 6,900 gas. OpenZeppelin's `P256` library wraps it.
 
 ```solidity
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-interface IP256 {
-    // input = abi.encodePacked(hash, r, s, x, y), 160 bytes
-    function verify(bytes calldata input) external view returns (bytes memory response);
-}
-
 contract P256Wallet {
-    address constant P256 = 0x0000000000000000000000000000000000001011;
+    address constant P256VERIFY = 0x0000000000000000000000000000000000000100; // EIP-7951
     bytes32 public pubKeyX; // stored at registration
     bytes32 public pubKeyY;
     uint256 public nonce;
@@ -243,12 +240,10 @@ contract P256Wallet {
         external returns (bytes memory)
     {
         bytes32 digest = keccak256(abi.encode(block.chainid, address(this), nonce, target, data));
-        // A valid signature returns non-empty data; an invalid one returns none, which would
-        // revert a high-level call, so use staticcall and check the output length.
-        (bool ok, bytes memory output) = P256.staticcall(
-            abi.encodeWithSelector(IP256.verify.selector, abi.encodePacked(digest, r, s, pubKeyX, pubKeyY))
-        );
-        require(ok && output.length > 0, "Invalid P-256 signature");
+        // Raw 160-byte input with no selector. A valid signature returns the word 1;
+        // an invalid one returns no data, so check the length and the value.
+        (bool ok, bytes memory output) = P256VERIFY.staticcall(abi.encodePacked(digest, r, s, pubKeyX, pubKeyY));
+        require(ok && output.length == 32 && abi.decode(output, (uint256)) == 1, "Invalid P-256 signature");
         nonce++;
         (bool success, bytes memory result) = target.call(data);
         require(success, "Execution failed");
@@ -257,21 +252,13 @@ contract P256Wallet {
 }
 ```
 
-This verifies a raw P-256 signature over the digest, as an HSM or platform key produces. A WebAuthn passkey signs `sha256(authenticatorData ‖ sha256(clientDataJSON))` instead, so a passkey wallet must also check that the challenge inside `clientDataJSON` equals this digest — use an audited WebAuthn verifier rather than rolling your own.
+This verifies a raw P-256 signature over the digest, as an HSM or platform key produces. A WebAuthn passkey signs `sha256(authenticatorData ‖ sha256(clientDataJSON))` instead, so a passkey wallet must also check that the challenge inside `clientDataJSON` equals this digest — use an audited WebAuthn verifier, such as OpenZeppelin's `WebAuthn`, rather than rolling your own.
 
 ```typescript
-import { P256_PRECOMPILE_ADDRESS, P256_PRECOMPILE_ABI } from '@sei-js/precompiles';
-const p256 = new ethers.Contract(P256_PRECOMPILE_ADDRESS, P256_PRECOMPILE_ABI, provider);
-
-// 160-byte input: hash ‖ r ‖ s ‖ x ‖ y, each 32 bytes
+// 160-byte input: hash ‖ r ‖ s ‖ x ‖ y, each 32 bytes, sent as raw calldata
 const input = ethers.concat([messageHash, r, s, x, y].map((v) => ethers.zeroPadValue(v, 32)));
-let isValid = false;
-try {
-  // Success returns 32 bytes ending in 0x01
-  isValid = (await p256.verify(input)) === ethers.zeroPadValue('0x01', 32);
-} catch {
-  // An invalid signature returns no data, which ethers can't decode as bytes — treat it as invalid
-}
+const output = await provider.call({ to: '0x0000000000000000000000000000000000000100', data: input });
+const isValid = output === ethers.zeroPadValue('0x01', 32); // an invalid signature returns '0x'
 ```
 
 ## Address association (Addr precompile)
@@ -322,7 +309,7 @@ The Bank precompile (`0x...1001`, legacy bridge) can `send` existing native toke
 - **Verifying a caller-supplied hash in a signature-gated wallet.** Anyone who sees one valid signature can replay it for arbitrary calls — compute the digest in the contract from the chain ID, the wallet address, a nonce, and the call.
 - **Calling the Oracle precompile.** Shut off July 2026 — queries revert, and `@sei-js/precompiles` no longer exports it. Use a third-party oracle (https://docs.sei.io/learn/oracles).
 - **Calling the IBC precompile.** IBC is disabled in both directions, so `transfer` reverts — there is no IBC route on or off Sei.
-- **Calling P256 with five `bytes32` arguments or a typed call.** `verify` takes one 160-byte `bytes` input and returns no data for an invalid signature, so a high-level Solidity call reverts instead of returning false — use `staticcall` and check the output length. Do not confuse P-256 (secp256r1, `0x...1011`) with secp256k1 (`ecrecover`).
+- **Calling the retired P256 precompile (`0x...1011`) or using the `P256_*` exports of `@sei-js/precompiles`.** From v6.9 every call reverts. Send the raw 160-byte input to `P256VERIFY` at `0x0000000000000000000000000000000000000100` instead — no `verify(bytes)` selector — and check for the 32-byte word `1`, since an invalid signature returns empty data rather than reverting. Do not confuse P-256 (secp256r1) with secp256k1 (`ecrecover`).
 - **Calling functions the precompiles don't have.** `withdrawDelegatorReward`, a four-string `submitProposal`, `getProposal`/`getProposals`, `extractAsBytes32`, and `registerCW20Pointer` aren't in the ABIs — use `withdrawDelegationRewards(validator)`, `submitProposal(proposalJSON)`, `proposal`/`proposals`, `extractAsBytesFromArray`, and `addCW20Pointer`.
 - **`voteWeighted` weights not summing to exactly `"1.0"`** → the transaction fails. Weights are decimal strings, not integers.
 - **Expecting voting power from liquid SEI.** Only staked SEI votes; non-voters inherit their validator's vote. And >33.4% NoWithVeto burns ALL deposits on a proposal, including yours.
@@ -342,7 +329,7 @@ The Bank precompile (`0x...1001`, legacy bridge) can `send` existing native toke
 | Distribution precompile (rewards, commission) | https://docs.sei.io/evm/precompiles/distribution |
 | Governance precompile (vote, deposit, proposals) | https://docs.sei.io/evm/precompiles/governance |
 | JSON precompile | https://docs.sei.io/evm/precompiles/json |
-| P256 precompile (passkeys/WebAuthn) | https://docs.sei.io/evm/precompiles/p256-precompile |
+| P-256 verification (P256VERIFY, passkeys/WebAuthn) | https://docs.sei.io/evm/precompiles/example-usage#p-256-signature-verification |
 | Addr precompile (association) | https://docs.sei.io/evm/precompiles/cosmwasm-precompiles/addr |
 | Bank precompile (legacy bridge) | https://docs.sei.io/evm/precompiles/cosmwasm-precompiles/bank |
 | Oracle precompile (retired) | https://docs.sei.io/evm/precompiles/oracle |
