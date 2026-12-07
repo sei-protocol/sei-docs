@@ -18,6 +18,7 @@ EVM chain IDs: Sei Mainnet 1329, Sei Testnet 1328
 Cosmos chain IDs (seid --chain-id): Sei Mainnet pacific-1, Sei Testnet atlantic-2
 RPC (mainnet): https://evm-rpc.sei-apis.com
 RPC (testnet): https://evm-rpc-testnet.sei-apis.com
+Giga testnet (giga-testnet-1, a separate, temporary EVM-only test chain): EVM chain ID 1330, RPC https://rpc.giga-testnet-1.platform.sei.io, faucet https://faucet.giga-testnet-1.platform.sei.io. See /giga/testnet
 Native token: SEI (gas, staking, governance)
 USDC (mainnet): 0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392 (6 decimals)
 USDC (testnet): 0x4fCF1784B31630811181f670Aea7A7bEF803eaED (6 decimals)
@@ -28,8 +29,6 @@ EVM compatibility: Full. Standard Solidity contracts, Hardhat, Foundry, wagmi, e
 ## Learn
 
 Sei is a parallelized EVM Layer 1 blockchain. Performance comes from Twin Turbo Consensus (optimistic block processing), parallel EVM execution (concurrent transactions on independent state), and SeiDB (high-throughput storage). Sei has full Ethereum tooling compatibility. Deploy standard Solidity contracts with no modifications.
-
-Sei Giga, the next major upgrade, is designed to be the first Multi-Proposer EVM Layer 1, with Autobahn consensus and a custom EVM execution engine. An internal devnet sustained more than 5 gigagas/s. The separate roadmap target for the Autobahn public testnet is 200K TPS. For developers, Sei Giga's parallel engine will reward contracts with user-scoped state (mapping per address) over shared global state.
 
 Sei Mainnet: EVM chain ID 1329. Sei Testnet: EVM chain ID 1328.
 
@@ -57,12 +56,30 @@ SIP-03 migration: IBC is disabled on Sei in both directions as of Proposal 121 (
 - [Sei Blockchain Staking Guide](https://docs.sei.io/learn/general-staking): Participate in Sei's proof-of-stake consensus by staking tokens with validators, with detailed explanations of delegation, rewards, slashing risks, and the unbonding process.
 - [Sei Network Interoperability Framework](https://docs.sei.io/learn/dev-interoperability): Understand how Sei enables seamless interaction between EVM and Cosmos ecosystems through its dual address system and precompiles.
 - [Sei Pointer Contracts: Bridging EVM and Cosmos Environments](https://docs.sei.io/learn/pointers): Understand how Sei's pointer contract system enables seamless asset movement between EVM and Cosmos environments, with implementation patterns for various token types.
-- [What Is Sei Giga?](https://docs.sei.io/learn/sei-giga): Sei Giga will be the next generation of the Sei protocol following the Giga Upgrade, designed to be the first Multi-Proposer EVM Layer 1. On an internal 40-node devnet it finalized transaction ordering in under 250 ms and sustained more than 5 gigagas per second. It will roll out as in-place upgr…
-- [Sei Giga Technical Specification](https://docs.sei.io/learn/sei-giga-specs): The Sei Giga protocol specification: Autobahn consensus with per-validator lanes and whitepaper f+1 Proofs of Availability, asynchronous execution, Block-STM parallel EVM, flat lattice-hashed storage, BUD state proofs, fee design, and the security model.
-- [Building on Sei Giga: What Changes for Developers](https://docs.sei.io/learn/sei-giga-developers): What Sei Giga will change for smart contract and dApp developers: EVM parity exceptions, ordering and attestation finality, staged transaction ingress before and after Sedna, BUD state proofs, and parallel-friendly contract patterns.
 - [Hardware Wallets](https://docs.sei.io/learn/hardware-wallets): Comprehensive guide to Hardware Wallets on Sei. Learn key concepts, commands, and best practices.
 - [Ledger Hardware Wallet Setup Guide for Sei](https://docs.sei.io/learn/ledger-setup): Configure your Ledger hardware wallet to securely manage Sei assets, with step-by-step instructions for installation, receiving and sending transactions, and security best practices.
 - [Sei Brand Guidelines](https://docs.sei.io/learn/general-brand-kit): Official Sei brand guidelines — logos, colors, typography, and usage rules for marketing communications, partners, and the broader ecosystem.
+
+## Sei Giga
+
+Sei Giga, the next major upgrade, is designed to be the first Multi-Proposer EVM Layer 1, with Autobahn consensus and a custom EVM execution engine. An internal devnet sustained more than 5 gigagas/s. For developers, Sei Giga's parallel engine will reward contracts with user-scoped state (mapping per address) over shared global state.
+
+Giga ships in stages. On Sei Mainnet, the Giga executor has been the default execution path since v6.6, and EVM state moved into the FlatKV store in October 2026. Autobahn consensus is not active on Sei Mainnet. It runs only on the Giga testnet.
+
+The Giga testnet, giga-testnet-1, is a separate, temporary EVM-only test chain: EVM chain ID 1330 (0x532), RPC https://rpc.giga-testnet-1.platform.sei.io, WebSocket wss://rpc.giga-testnet-1.platform.sei.io, and faucet https://faucet.giga-testnet-1.platform.sei.io (100 SEI per claim). It is not Sei Testnet. A reset deletes every balance and contract. Its RPC serves only EVM JSON-RPC, with no Cosmos endpoints and no sei_* methods. It has no Sei precompiles, and no Multicall3 or CREATE2 deployer contracts. Compile contracts for the Prague EVM.
+
+Giga testnet transactions and blocks: the base fee is always 0, and the node refuses an effective gas price below 1 gwei, so maxPriorityFeePerGas must be at least 1 gwei. It refuses unprotected (pre-EIP-155) and blob transactions. logsBloom is zero in every block, and eth_getBlockByNumber("earliest") returns null.
+
+Giga testnet RPC limits: 100 requests per batch, 5 MiB per request body, no gzip request bodies, eth_getLogs ranges of at most 2,000 blocks and 10,000 logs, and eth_call and eth_estimateGas capped at 10,000,000 gas while a transaction can declare up to 50,000,000. WebSocket subscriptions support newHeads and logs only. The RPC keeps a rolling window of about 4.32 million blocks of history. eth_syncing is not supported, and net_peerCount and eth_getRawTransactionByHash do not exist. eth_getTransactionCount with the pending tag returns the committed nonce, so track nonces in the client. See /giga/rpc-limits and /giga/rpc-methods.
+
+- [What Is Sei Giga?](https://docs.sei.io/giga): Sei Giga will be the next generation of the Sei protocol following the Giga Upgrade, designed to be the first Multi-Proposer EVM Layer 1. On an internal 40-node devnet it finalized transaction ordering in under 250 ms and sustained more than 5 gigagas per second. It will roll out as in-place upgr…
+- [Building on Sei Giga: What Changes for Developers](https://docs.sei.io/giga/developers): What Sei Giga will change for smart contract and dApp developers: EVM parity exceptions, ordering and attestation finality, staged transaction ingress before and after Sedna, BUD state proofs, and parallel-friendly contract patterns.
+- [Sei Giga Technical Specification](https://docs.sei.io/giga/specs): The Sei Giga protocol specification: Autobahn consensus with per-validator lanes and whitepaper f+1 Proofs of Availability, asynchronous execution, Block-STM parallel EVM, flat lattice-hashed storage, BUD state proofs, fee design, and the security model.
+- [Sei Giga for Node Operators](https://docs.sei.io/giga/node-operators): What Sei Giga changes for node operators: the Giga executor, FlatKV, the Giga SS Store, and Autobahn nodes, with each one's status and settings.
+- [Connect to the Sei Giga Testnet](https://docs.sei.io/giga/testnet): Connect to giga-testnet-1, the Giga testnet: chain ID 1330, RPC and WebSocket endpoints, the faucet, and how it differs from Sei Testnet.
+- [Send Your First Transaction on the Sei Giga Testnet](https://docs.sei.io/giga/quickstart): Create a test account, fund it from the faucet, and send and confirm your first transaction on giga-testnet-1 with viem.
+- [Sei Giga Testnet RPC Limits](https://docs.sei.io/giga/rpc-limits): Every limit the Giga testnet RPC enforces, with its value and error: batches, transactions and fees, eth_getLogs, filters, WebSocket, and history.
+- [Sei Giga Testnet RPC Methods](https://docs.sei.io/giga/rpc-methods): Which JSON-RPC methods the Giga testnet serves, which return a not-supported error, and which are missing, checked against the live RPC and sei-chain.
 
 ## AI Tooling & Micropayments
 
@@ -161,7 +178,7 @@ Native USDC: Sei Mainnet 0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392, Sei Testnet
 - [Example Usage](https://docs.sei.io/evm/precompiles/cosmwasm-precompiles/example-usage): Learn how to interact with Sei precompiles using ethers.js to query and execute CosmWasm contracts from the EVM.
 - [Address Precompile](https://docs.sei.io/evm/precompiles/cosmwasm-precompiles/addr): Learn how to interact with Sei's Addr precompile through ethers.js and Solidity, enabling address association and cross-chain address mapping directly in your EVM smart contracts for seamless user experiences.
 - [Bank Precompile](https://docs.sei.io/evm/precompiles/cosmwasm-precompiles/bank): Query and transfer native SEI through Sei's Bank precompile.
-- [CosmWasm Precompile](https://docs.sei.io/evm/precompiles/cosmwasm-precompiles/cosmwasm): Learn how to interact with Sei's CosmWasm precompile through ethers.js, enabling execution, batch operations, and querying of pre-existing CosmWasm contracts directly from your EVM smart contracts.
+- [CosmWasm Precompile](https://docs.sei.io/evm/precompiles/cosmwasm-precompiles/cosmwasm): Learn how to interact with Sei's CosmWasm precompile through ethers.js, enabling execution and querying of pre-existing CosmWasm contracts directly from your EVM smart contracts.
 - [Auth Precompile](https://docs.sei.io/evm/precompiles/auth): Read account details, auth module parameters, and the next account number from EVM contracts with the Auth precompile.
 - [Authz Precompile](https://docs.sei.io/evm/precompiles/authz): Read Cosmos authz grants between accounts from EVM contracts with the Authz precompile.
 - [Evidence Precompile](https://docs.sei.io/evm/precompiles/evidence): Read evidence of validator misbehavior from EVM contracts with the Evidence precompile.
@@ -173,6 +190,7 @@ Native USDC: Sei Mainnet 0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392, Sei Testnet
 - [Scaffold Sei](https://docs.sei.io/evm/sei-js/create-sei): Create a Next.js dApp with wallet integration and Sei network configuration
 - [Templates](https://docs.sei.io/evm/templates): Sei dApp templates you can scaffold in one command with @sei-js/create-sei, with wallet connections, Sei network configuration, and TypeScript already set up.
 - [@sei-js/registry](https://docs.sei.io/evm/sei-js/registry): Typed chain constants, RPC endpoints, token metadata, and wallet information for Sei
+- [EVM parity matrix](https://docs.sei.io/evm/sei-js/evm-parity): Which EVM workflows are covered on Sei for viem, wagmi, and ethers, which gaps sei-js still has to close, and how to report a compatibility gap
 - [Envio](https://docs.sei.io/evm/indexer-providers/envio): Index Sei smart contract data using Envio, a modular hyper-performant data indexing solution.
 - [Goldsky](https://docs.sei.io/evm/indexer-providers/goldsky): Implement Goldsky's Subgraphs and Mirror products to efficiently index, query, and stream Sei blockchain data for your dApps with customizable data models and real-time pipelines.
 - [The Graph](https://docs.sei.io/evm/indexer-providers/the-graph): Build and deploy subgraphs on The Graph to efficiently index and query data from Sei smart contracts, with step-by-step instructions from initialization to production deployment.
@@ -202,7 +220,7 @@ Native USDC: Sei Mainnet 0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392, Sei Testnet
 
 ## Node Operations
 
-Sei supports full nodes (recent state, consensus relay), archive nodes (complete historical state), and validator nodes (block production and consensus). State sync lets new nodes bootstrap quickly: they fetch a recent state snapshot instead of replaying all historical blocks. The Sei Giga storage migration moves nodes to a new format optimized for the upcoming throughput targets.
+Sei supports full nodes (recent state, consensus relay), archive nodes (complete historical state), and validator nodes (block production and consensus). State sync lets new nodes bootstrap quickly: they fetch a recent state snapshot instead of replaying all historical blocks. Sei Mainnet moved its EVM state into the Giga FlatKV store in October 2026, and the optional Giga SS Store gives RPC nodes a dedicated EVM state store.
 
 - [Node Operations on Sei](https://docs.sei.io/node): Deploy and maintain Sei Network infrastructure with comprehensive guides for validators, RPC nodes, and archive nodes, including hardware requirements, installation steps, and operational best practices.
 - [Sei Node Operations Guide](https://docs.sei.io/node/node-operators): Detailed guide for running and maintaining Sei nodes. Learn about configuration management, database maintenance, service management, and update procedures.
@@ -211,7 +229,6 @@ Sei supports full nodes (recent state, consensus relay), archive nodes (complete
 - [Join the network using Snapshots](https://docs.sei.io/node/snapshot): Detailed guide for using snapshots to join the network
 - [Node Types](https://docs.sei.io/node/node-types): Learn about different types of Sei nodes, their purposes, commonly used ports, and systemd configuration.
 - [Troubleshooting](https://docs.sei.io/node/troubleshooting): Detailed guide for troubleshooting node problems.
-- [Swagger API Documentation](https://docs.sei.io/node/swagger): Learn how to enable and access Swagger API documentation for your Sei node. Configure the swagger endpoint in app.toml and view interactive API docs.
 - [Sei Validator Operations Guide](https://docs.sei.io/node/validators): Learn how to set up and maintain a validator node on Sei Network, including hardware security configuration, key management, monitoring practices, and governance participation requirements.
 - [Sei Node Advanced Configuration & Monitoring](https://docs.sei.io/node/advanced-config-monitoring): Optimize your Sei node's performance with advanced system configurations, monitoring setup with Prometheus and Grafana, and effective alerting strategies for maintaining reliable node operations.
 - [Giga SS Store Migration Guide](https://docs.sei.io/node/giga-storage-migration): Migrate a Sei RPC node to Giga SS Store: split EVM state into a dedicated state-store backend so non-EVM modules stop paying EVM write amplification.
@@ -268,4 +285,5 @@ export const config = createConfig({
 - [GitHub](https://github.com/sei-protocol): Open-source repositories, including sei-chain, sei-js, and the MCP server
 - [Ecosystem](https://www.sei.io/ecosystem): Directory of projects building on Sei
 - [Blog](https://blog.sei.io): Announcements and technical deep dives
-- [Dashboard](https://dashboard.sei.io): Transfer, bridge, and stake on Sei
+- [Sei Dashboard](https://dashboard.sei.io): Stake, vote on governance proposals, bridge, and transfer on Sei Mainnet, with live chain stats
+- [Sei Testnet Dashboard](https://testnet.dashboard.sei.io): Faucet, staking, and governance on Sei Testnet
