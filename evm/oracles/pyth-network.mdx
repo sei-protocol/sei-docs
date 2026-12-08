@@ -1,11 +1,11 @@
 ---
 title: 'Pyth Network'
-description: 'Complete guide to integrating Pyth Network with Sei'
+description: 'Integrate Pyth price feeds into a Sei Mainnet contract: fetch signed SEI/USD updates from Hermes with an API key and read them on-chain.'
 keywords: ['pyth network', 'oracle', 'price feeds', 'pull oracle', 'real-time data', 'sei']
 ---
 Pyth Network is a first-party oracle that delivers high-fidelity, low-latency financial market data on-chain. Unlike traditional push-based oracles, Pyth uses a "pull" model: applications get signed price updates on demand. This significantly reduces gas costs and still keeps the data fresh. Pyth has more than 400 price feeds across cryptocurrencies, equities, FX, and commodities. It aggregates data directly from more than 120 institutional data publishers, including major exchanges and trading firms.
 
-<Warning>Send a Pyth API key with every request to Hermes. On Sei Mainnet, use the new Pyth contract address. Pyth made both changes in its Pyth Core upgrade on August 26, 2026. This guide includes them. For background, see Pyth's [upgrade guide](https://docs.pyth.network/price-feeds/core/upgrade/preparing).</Warning>
+<Warning>Send a Pyth API key with every request to Hermes. Pyth added this requirement in its Pyth Core upgrade on August 26, 2026, and this guide includes the key. The upgrade didn't change the contract interface or the contract addresses. For background, see Pyth's [upgrade guide](https://docs.pyth.network/price-feeds/core/upgrade/preparing).</Warning>
 
 ## What you'll be doing in this guide
 
@@ -54,8 +54,8 @@ Make sure that your development environment is configured for Sei:
 
 - **Mainnet RPC**: `https://evm-rpc.sei-apis.com`
 - **Chain ID**: 1329 (Sei Mainnet)
-- **Testnet RPC**: `https://evm-rpc-testnet.sei-apis.com`
-- **Testnet chain ID**: 1328 (Sei Testnet)
+
+<Note>Pyth price feeds run on Sei Mainnet only. Pyth's contract addresses page doesn't list Sei Testnet, and the Pyth contract on Sei Testnet hasn't received a SEI/USD update since December 2025. Test with small amounts on Sei Mainnet.</Note>
 
 ## Pyth architecture overview
 
@@ -144,12 +144,14 @@ contract SeiPythPriceDemo {
 
 You can find price feeds in the [Pyth docs](https://docs.pyth.network/price-feeds/core/price-feeds/price-feed-ids?search=sei&pageSize=50).
 
-Deploy the contract with [Remix](https://remix.ethereum.org/). Set the constructor argument to the Pyth contract address on your network:
+Deploy the contract with [Remix](https://remix.ethereum.org/). Set the constructor argument to one of the two Pyth Core contracts on Sei Mainnet. Both work, and they have the same interface:
 
-- **Sei Mainnet**: [`0x16392B49EA47D4A21bb17F69aA9E7aD570284838`](https://seiscan.io/address/0x16392B49EA47D4A21bb17F69aA9E7aD570284838)
-- **Sei Testnet**: [`0x2880aB155794e7179c9eE2e38200202908C17B43`](https://testnet.seiscan.io/address/0x2880aB155794e7179c9eE2e38200202908C17B43)
+| Contract | Sei Mainnet address |
+| --- | --- |
+| Pyth Core | [`0x2880aB155794e7179c9eE2e38200202908C17B43`](https://seiscan.io/address/0x2880aB155794e7179c9eE2e38200202908C17B43) |
+| Pyth Core Compatible | [`0x16392B49EA47D4A21bb17F69aA9E7aD570284838`](https://seiscan.io/address/0x16392B49EA47D4A21bb17F69aA9E7aD570284838) |
 
-Pyth lists the current addresses on its [contract addresses](https://docs.pyth.network/price-feeds/core/upgrade/contracts) page. `getLatestSeiPrice()` reverts if the stored price is older than 60 seconds, or if no one has submitted an update yet. `getSeiPrice()` submits an update first, so it does not depend on earlier updates.
+Pyth Core is the original contract, which Pyth upgraded in place on August 26, 2026. Pyth deployed Pyth Core Compatible before the upgrade, so that integrations could move early. The two contracts store prices separately, so read prices from the contract that you update. Pyth lists both on its [contract addresses](https://docs.pyth.network/price-feeds/core/upgrade/contracts) page. `getLatestSeiPrice()` reverts if the stored price is older than 60 seconds, or if no one has submitted an update yet. `getSeiPrice()` submits an update first, so it does not depend on earlier updates.
 
 ### Step 2: JavaScript integration for price updates
 
