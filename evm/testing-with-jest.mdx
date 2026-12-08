@@ -271,6 +271,8 @@ declare global {
   var anvilProcess: ChildProcess | undefined;
 }
 
+const READY_TIMEOUT_MS = 15_000;
+
 export default async function globalSetup() {
   const anvil = spawn('anvil', ['--port', String(ANVIL_PORT)], {
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -278,16 +280,42 @@ export default async function globalSetup() {
   globalThis.anvilProcess = anvil;
 
   await new Promise<void>((resolve, reject) => {
-    anvil.on('error', reject);
-    anvil.on('exit', (code) => reject(new Error(`Anvil exited with code ${code}`)));
+    let output = '';
+    let ready = false;
+    const timer = setTimeout(() => {
+      anvil.kill();
+      reject(new Error(`Anvil did not start within ${READY_TIMEOUT_MS / 1000} seconds`));
+    }, READY_TIMEOUT_MS);
+
+    anvil.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    anvil.on('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`Anvil exited with code ${code}`));
+    });
     anvil.stdout.on('data', (chunk) => {
-      if (String(chunk).includes('Listening on')) resolve();
+      if (ready) return;
+      output += String(chunk);
+      if (output.includes('Listening on')) {
+        ready = true;
+        clearTimeout(timer);
+        resolve();
+      }
     });
   });
 }
 ```
 
-The setup starts `anvil` and waits until Anvil prints `Listening on`. If Anvil can't start, for example because the port is taken, the setup fails the run. The setup stores the process on `globalThis`, because Jest lets only `globalTeardown` read the globals that `globalSetup` defines.
+The setup starts `anvil` and waits until Anvil prints `Listening on`:
+
+- It collects Anvil's output before it looks for the text, because the text can arrive split across two chunks.
+- If Anvil can't start, for example because the port is taken, the setup fails the run.
+- If Anvil doesn't print the text within 15 seconds, the setup stops Anvil and fails the run instead of hanging.
+- After Anvil is ready, the setup keeps reading its output but discards it. A pipe that nobody reads fills up, and Anvil then stops while it waits to write.
+
+The setup stores the process on `globalThis`, because Jest lets only `globalTeardown` read the globals that `globalSetup` defines.
 
 Create `test/global-teardown.ts`:
 
@@ -506,6 +534,9 @@ Anvil runs the standard Ethereum Virtual Machine (EVM). Passing unit tests on An
   </Accordion>
   <Accordion title="Anvil exited with code 1">
     Another process uses port `8555`. Anvil prints `Address already in use` above this error. Change `ANVIL_PORT` in `test/anvil.ts`.
+  </Accordion>
+  <Accordion title="Anvil did not start within 15 seconds">
+    Anvil is running, but it didn't print `Listening on`. To see its output, run `anvil --port 8555` in a terminal. If another program named `anvil` comes first on your `PATH`, check that `anvil --version` prints a Foundry version.
   </Accordion>
   <Accordion title="Cannot find module '.../test/anvil' imported from .../test/global-setup.ts">
     Keep `@babel/preset-env` in `babel.config.json`. Jest compiles the `globalSetup` file to CommonJS, and `@babel/preset-env` does that conversion. Without it, the Node.js module loader can't resolve an import that has no file extension.
