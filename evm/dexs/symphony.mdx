@@ -1,0 +1,221 @@
+---
+title: 'Symphony: get a route and swap with the Symphony SDK'
+sidebarTitle: 'Symphony'
+description: 'Get a swap route from the Symphony aggregator on Sei Mainnet with symphony-sdk, then approve the input token and send the swap with viem.'
+keywords: ['symphony', 'symphony-sdk', 'dex aggregator', 'swap', 'route', 'quote', 'viem', 'sei evm']
+---
+
+Symphony is a decentralized exchange (DEX) aggregator on Sei. Its API finds a route for a swap through pools on several Sei DEXs, and the route can split the swap across several paths. The Symphony contract then runs the whole route in one transaction.
+
+This page uses Symphony's SDK, `symphony-sdk`, to get a route and to build the swap transaction. You send the transaction with viem.
+
+<Tip>To add swaps to your dApp without writing code, embed the Symphony swap widget. See [In-app swaps](/evm/in-app-swaps).</Tip>
+
+## When to use Symphony
+
+- You want one integration that reaches pools on several Sei DEXs.
+- You want the API to choose the route and to split it across paths.
+
+To swap through the pools of one DEX only, call that DEX's contracts directly. The [Saphyre](/evm/dexs/saphyre) page shows how.
+
+## Contract address
+
+### Sei Mainnet
+
+| Contract | Address | Role |
+| --- | --- | --- |
+| Symphony router | [`0xC340F8C5C58f4f99B4e43673eba07Cf378047DD2`](https://seiscan.io/address/0xC340F8C5C58f4f99B4e43673eba07Cf378047DD2) | Runs routes with `executeSwaps`. You approve this address to spend your input token. |
+
+The router is an upgradeable proxy. `symphony-sdk` 3.2.0 sends swaps and approvals to this address, and it exports the address as `symphonyAddress` from `symphony-sdk/viem`.
+
+### Sei Testnet
+
+Symphony's documentation and SDK cover Sei Mainnet only. The router address has no contract on Sei Testnet.
+
+## Prerequisites
+
+- Node.js 18 or later.
+- For the route, nothing else. Getting a route sends no transaction, so it needs no account and no SEI.
+- For the swap, a Sei Mainnet account that holds USDC, and SEI for gas.
+
+## Install
+
+```bash
+npm install symphony-sdk viem
+```
+
+npm also installs `ethers`, because `symphony-sdk` declares it as a peer dependency. The examples import only the viem entry point, `symphony-sdk/viem`.
+
+The examples use top-level `await`. Save each one as a `.mts` file, such as `quote.mts`, and run it with `npx tsx quote.mts`. In a new npm project, `tsx` compiles a plain `.ts` file as CommonJS, where top-level `await` does not work.
+
+## Get a route
+
+`getRoute(tokenIn, tokenOut, amountIn)` asks Symphony's API for a route:
+
+- Pass `'0x0'` for native SEI, and the contract address for an ERC-20 token.
+- Pass `amountIn` as a string in whole tokens, such as `'1'` for 1 SEI. To pass raw units instead, pass a `bigint` and the option `{ isRaw: true }`.
+
+```ts quote.mts
+import { Symphony } from 'symphony-sdk/viem';
+
+const USDC = '0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392';
+
+const symphony = new Symphony();
+const route = await symphony.getRoute('0x0', USDC, '1');
+if (!route.route) throw new Error('Symphony returned no route');
+
+console.log(`1 SEI -> ${route.amountOutFormatted} USDC`);
+console.log(`Paths: ${route.pathCount} (${route.pathPercentages.join('% / ')}%)`);
+```
+
+Run `npx tsx quote.mts`. The SDK first logs that it downloads Symphony's token list. The amounts change with every swap in the pools:
+
+```text
+Symphony: Warming token cache...
+Symphony: Starting background token fetch to warm cache
+TokenService: Fetch in progress, waiting for completion
+Symphony: Token cache warm-up complete. 82 tokens loaded in 116ms
+1 SEI -> 0.030818 USDC
+Paths: 1 (100%)
+```
+
+The `Route` object also holds `amountIn` and `amountOut` in raw units, and `route`, the path data that the contract executes. When the API splits a swap, `pathPercentages` gives the share of each path, such as `98% / 2%`.
+
+## Approve and swap on Sei Mainnet
+
+This example swaps 1 USDC for SEI. It sends up to two transactions: an approval, if the router needs one, and the swap.
+
+<Warning>Symphony runs on Sei Mainnet only, so this example spends real USDC and SEI. Use a separate key that holds only the funds for this test. Never commit a private key or paste it into your code.</Warning>
+
+<Steps>
+  <Step title="Set your private key">
+    Put the account's private key in the `PRIVATE_KEY` environment variable:
+
+    ```bash
+    export PRIVATE_KEY=0xYourPrivateKey
+    ```
+  </Step>
+
+  <Step title="Run the swap">
+    Save this script as `swap.mts`, then run `npx tsx swap.mts`:
+
+    ```ts swap.mts
+    import { createPublicClient, createWalletClient, http, erc20Abi } from 'viem';
+    import { privateKeyToAccount } from 'viem/accounts';
+    import { sei } from 'viem/chains';
+    import { Symphony } from 'symphony-sdk/viem';
+
+    const account = privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`);
+    const publicClient = createPublicClient({ chain: sei, transport: http() });
+    const walletClient = createWalletClient({ account, chain: sei, transport: http() });
+
+    const USDC = '0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392';
+
+    const symphony = new Symphony();
+    const route = await symphony.getRoute(USDC, '0x0', '1');
+    if (!route.route) throw new Error('Symphony returned no route');
+
+    const tx = await route.generateCalldata({
+      from: account.address,
+      slippage: { slippageAmount: '1' },
+    });
+
+    const allowance = await publicClient.readContract({
+      address: USDC,
+      abi: erc20Abi,
+      functionName: 'allowance',
+      args: [account.address, tx.to],
+    });
+    if (allowance < route.amountIn) {
+      const approveHash = await walletClient.writeContract({
+        address: USDC,
+        abi: erc20Abi,
+        functionName: 'approve',
+        args: [tx.to, route.amountIn],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: approveHash });
+    }
+
+    const hash = await walletClient.sendTransaction({
+      to: tx.to,
+      data: tx.data,
+      value: BigInt(tx.value),
+    });
+    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    console.log(`Swap ${receipt.status}: https://seiscan.io/tx/${hash}`);
+    ```
+  </Step>
+</Steps>
+
+The script works in three steps:
+
+1. `generateCalldata` encodes a call to the router's `executeSwaps` function. It returns the router address as `to`, the encoded call as `data`, and the amount of native SEI to send as `value`. `value` is a decimal string, and it is `'0'` unless the input is native SEI. `slippage: { slippageAmount: '1' }` sets the minimum total output to 1% below the quote.
+2. The script reads the USDC allowance of `tx.to`, the Symphony router. If the allowance is below `route.amountIn`, the script approves exactly that amount and waits for the receipt.
+3. viem estimates gas and sends the swap. The estimate fails if the swap would revert, so viem sends nothing in that case.
+
+**You are done when you see:**
+
+```text
+Swap success: https://seiscan.io/tx/<transaction hash>
+```
+
+Build the calldata right before you send the swap. Pool prices change with every block, and the minimum output comes from the route's quote.
+
+### Let the SDK send the transactions
+
+`route.swap()` sends the approval and the swap for you. Connect your wallet client first. By default, `swap()` checks the allowance but sends no approval, so pass `skipApproval: false`:
+
+```ts swap-sdk.mts
+import { createWalletClient, http } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { sei } from 'viem/chains';
+import { Symphony } from 'symphony-sdk/viem';
+
+const account = privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`);
+const walletClient = createWalletClient({ account, chain: sei, transport: http() });
+
+const USDC = '0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392';
+
+const symphony = new Symphony();
+symphony.connectWalletClient(walletClient);
+
+const route = await symphony.getRoute(USDC, '0x0', '1');
+if (!route.route) throw new Error('Symphony returned no route');
+
+const { approveReceipt, swapReceipt } = await route.swap({
+  options: { skipApproval: false },
+  slippage: { slippageAmount: '1' },
+});
+console.log(`Approval: ${approveReceipt?.transactionHash ?? 'not needed'}`);
+console.log(`Swap: ${swapReceipt?.transactionHash}`);
+```
+
+`swap()` simulates the swap before it sends it, and it waits for one confirmation by default.
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="getRoute returns a route without data">
+    `getRoute` does not throw when the API request fails. It logs `Cannot get quote:` with the HTTP status, and it returns a `Route` whose `route` field is `undefined`. Check `route.route` before you use the route, as the examples do. An HTTP 500 usually means that a token address is wrong, or that Symphony has not indexed a pool for the token.
+  </Accordion>
+  <Accordion title="getRoute logs HTTP error 503">
+    The API answers bursts of requests with HTTP 503 and a `retry-after` header. Space out your requests, and retry after a short wait.
+  </Accordion>
+  <Accordion title="route.swap() fails in simulation for an ERC-20 input">
+    `swap()` defaults to `skipApproval: true`. It checks the allowance but sends no approval, so the simulation reverts when the allowance is too low. Pass `options: { skipApproval: false }`, or call `route.giveApproval()` before `swap()`.
+  </Accordion>
+  <Accordion title="sendTransaction fails when you pass the calldata object as it is">
+    The object from `generateCalldata` has an `account` field that holds your address as a string. viem treats a string account as an account that the RPC node holds, so it calls `eth_sendTransaction`. The public Sei RPC endpoint rejects that call with `from address does not have hosted key`. Pass `to`, `data`, and `value` explicitly, as the example does.
+  </Accordion>
+  <Accordion title="An older Symphony router address">
+    Earlier SDK releases used other router addresses. For example, version 2.2.0 used `0xAD3DF981018149CD90e5869d14Efe2516b108270`, and version 2.4.8 used `0x3273dC2d56e4B93AdA05D55871886bD69b4CEf3D`. Approve and call the address from the current SDK: `tx.to` from `generateCalldata`, or `symphonyAddress`. The SDK ignores the `routerAddress` field in the API response.
+  </Accordion>
+</AccordionGroup>
+
+## Resources
+
+- [Symphony SDK documentation](https://docs.symph.ag)
+- [`getRoute`](https://docs.symph.ag/core/classes/symphony/getRoute), [`generateCalldata`](https://docs.symph.ag/core/classes/route/generateCalldata), and [`swap`](https://docs.symph.ag/core/classes/route/swap) reference pages
+- [Symphony SDK changelog](https://docs.symph.ag/changelog), which records contract address changes
+- [In-app swaps](/evm/in-app-swaps), for the Symphony swap widget
+- [Saphyre](/evm/dexs/saphyre), a Sei DEX whose pools Symphony can route through
