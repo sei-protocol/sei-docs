@@ -64,6 +64,8 @@ The Giga testnet (`giga-testnet-1`) is a separate, temporary EVM-only test chain
 
 Dashboards for staking, governance, bridging, and live chain stats: https://dashboard.sei.io (Sei Mainnet) and https://testnet.dashboard.sei.io (Sei Testnet, with the faucet at https://testnet.dashboard.sei.io/faucet).
 
+Explorer links: Seiscan uses `https://seiscan.io/tx/{txHash}`, `/address/{address}`, `/token/{tokenAddress}`, and `/block/{blockNumber}`, with the same paths on `https://testnet.seiscan.io` for Sei Testnet. Seistream uses `https://seistream.app/tx/{txHash}`, `/address/{address}`, and `/blocks/{blockNumber}`, with `https://testnet.seistream.app` for Sei Testnet. Seitrace was retired in April 2026, so never link to seitrace.com. See https://docs.sei.io/learn/explorers.
+
 For the full list of community and paid RPC providers, and for failover patterns, see [docs.sei.io/learn/rpc-providers](https://docs.sei.io/learn/rpc-providers).
 
 ## Default stack (opinionated)
