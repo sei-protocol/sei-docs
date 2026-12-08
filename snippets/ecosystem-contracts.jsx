@@ -73,13 +73,23 @@ export const EcosystemContracts = () => {
 		},
 		{
 			Protocol: 'Saphyre',
-			'Contract Address': '0x150b4A3088dFB06d92531D1cCa6E980FB9a270e1',
-			'Contract Name': 'Dragonswap DS ERC 20'
+			'Contract Address': '0xa4cf2f53d1195addde9e4d3aca54f556895712f2',
+			'Contract Name': 'DragonswapRouter'
 		},
 		{
 			Protocol: 'Saphyre',
-			'Contract Address': '0xa4cf2f53d1195addde9e4d3aca54f556895712f2',
-			'Contract Name': 'DragonswapRouter'
+			'Contract Address': '0x38F759cf0Af1D0dcAEd723a3967A3B658738eDe9',
+			'Contract Name': 'QuoterV2'
+		},
+		{
+			Protocol: 'Saphyre',
+			'Contract Address': '0xa7FDcBe645d6b2B98639EbacbC347e2B575f6F70',
+			'Contract Name': 'NonfungiblePositionManager'
+		},
+		{
+			Protocol: 'Saphyre',
+			'Contract Address': '0xCaCbF14f07AF3Be93C6fc8bF0a43f9279F792199',
+			'Contract Name': 'DragonswapSplitRouter'
 		},
 		{
 			Protocol: 'Stargate',
@@ -417,31 +427,6 @@ export const EcosystemContracts = () => {
 			'Contract Name': 'DonkeV2Factory'
 		},
 		{
-			Protocol: 'Sailor Finance',
-			'Contract Address': '0xd1EFe48B71Acd98Db16FcB9E7152B086647Ef544',
-			'Contract Name': 'SwapRouter'
-		},
-		{
-			Protocol: 'Sailor Finance',
-			'Contract Address': '0x4ed1F9Cc4ee6bc11b27e285464C4DCaF911c85d9',
-			'Contract Name': 'NFTDescriptor'
-		},
-		{
-			Protocol: 'Sailor Finance',
-			'Contract Address': '0xA51136931fdd3875902618bF6B3abe38Ab2D703b',
-			'Contract Name': 'UniswapV3Factory'
-		},
-		{
-			Protocol: 'Sailor Finance',
-			'Contract Address': '0x9aeB489F5bc0d3Eb7892DD7E1FAE2d2ebD02E80b',
-			'Contract Name': 'Quoter'
-		},
-		{
-			Protocol: 'Sailor Finance',
-			'Contract Address': '0xE40703878aC5d3F76eAc66f8688A8F5652Af85b1',
-			'Contract Name': 'QuoterV2'
-		},
-		{
 			Protocol: 'Citrex',
 			'Contract Address': '0x993543DC8BdFCba9fc7355d822108eF49dB6b9F9',
 			'Contract Name': 'OrderDispatch'
@@ -453,8 +438,8 @@ export const EcosystemContracts = () => {
 		},
 		{
 			Protocol: 'Symphony',
-			'Contract Address': '0xAD3DF981018149CD90e5869d14Efe2516b108270',
-			'Contract Name': 'Symphony'
+			'Contract Address': '0xC340F8C5C58f4f99B4e43673eba07Cf378047DD2',
+			'Contract Name': 'Symphony router'
 		},
 		{
 			Protocol: 'Open Ocean',
@@ -573,8 +558,8 @@ export const EcosystemContracts = () => {
 		},
 		{
 			Protocol: 'Pyth',
-			'Contract Address': '0x6dd1f8257e1fb3ef75f8d6aafae608b42cfc1270',
-			'Contract Name': 'Pyth Oracle'
+			'Contract Address': '0x2880aB155794e7179c9eE2e38200202908C17B43',
+			'Contract Name': 'Pyth Core'
 		},
 		{
 			Protocol: 'Chainlink',
