@@ -277,12 +277,15 @@ The `trade.mts` script signs in, deposits 1 USDC into the vault, places a limit 
     if (await sdk.vault.needsApproval(pair.quoteAssetId, amount)) {
       await sdk.vault.approve(pair.quoteAssetId, amount);
     }
+    const before = await sdk.profile.getUserBalanceByAssetId(pair.quoteAssetId);
+    const expected = BigInt(before.availableBalanceRaw) + amount;
+
     const deposit = await sdk.vault.deposit(pair.quoteAssetId, amount);
     console.log(`Deposit ${deposit.status}: ${deposit.hash}`);
 
     for (let attempt = 1; ; attempt++) {
       const balance = await sdk.profile.getUserBalanceByAssetId(pair.quoteAssetId);
-      if (BigInt(balance.availableBalanceRaw) >= amount) {
+      if (BigInt(balance.availableBalanceRaw) >= expected) {
         console.log(`Available on Monaco: ${balance.availableBalance} ${balance.symbol}`);
         break;
       }
@@ -291,7 +294,7 @@ The `trade.mts` script signs in, deposits 1 USDC into the vault, places a limit 
     }
     ```
 
-    Vault methods take Monaco asset IDs, not token addresses. Read them from the trading pair: here, `quoteAssetId` is USDC. `approve` and `deposit` send on-chain transactions and wait for confirmation by default. Monaco then credits the deposit to your balance, so the loop waits until the deposit shows as available.
+    Vault methods take Monaco asset IDs, not token addresses. Read them from the trading pair: here, `quoteAssetId` is USDC. `approve` and `deposit` send on-chain transactions and wait for confirmation by default. Monaco then credits the deposit to your available balance. To detect the credit, the script reads that balance before the deposit and waits until it grows by `amount`. A balance you already had on Monaco doesn't end the wait early.
   </Step>
 
   <Step title="Place and cancel a limit order">
