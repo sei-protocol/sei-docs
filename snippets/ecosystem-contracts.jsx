@@ -368,21 +368,6 @@ export const EcosystemContracts = () => {
 		},
 		{
 			Protocol: 'Pit',
-			'Contract Address': '0x49561C4a905f7acCdaCAec5e3C17113d5f1C5a3b',
-			'Contract Name': 'vault-PITv1-AAVEv3-iSEI-LENDER-POOL'
-		},
-		{
-			Protocol: 'Pit',
-			'Contract Address': '0xA4A3B54665A5ef21ac5B294b8945Dd130aC6E5fc',
-			'Contract Name': 'strategy-PITv1-AAVEv3-iSEI-LENDER-POOL'
-		},
-		{
-			Protocol: 'Pit',
-			'Contract Address': '0x130c58f93cE57121c97F524CD5171BDd258f4314',
-			'Contract Name': 'rewards-escrow-PITv1-AAVEv3-iSEI-LENDER-POOL'
-		},
-		{
-			Protocol: 'Pit',
 			'Contract Address': '0xE8d7f53173BB5D0C898e4D576E4E297cB2859472',
 			'Contract Name': 'vault-PITv1-AAVEv3-FRAX-LENDER-POOL'
 		},
