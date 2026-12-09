@@ -1,0 +1,555 @@
+---
+title: 'Test your dApp code with Jest and viem'
+sidebarTitle: 'Testing with Jest'
+description: 'Test the TypeScript code of a Sei dApp with Jest and viem: unit tests on a local Anvil node and read-only integration tests on Sei Testnet.'
+keywords: ['jest', 'testing', 'unit tests', 'integration tests', 'viem', 'typescript', 'esm', 'anvil', 'foundry', 'sei testnet']
+---
+
+This tutorial tests the TypeScript side of a Sei dApp: the code that reads from and writes to Sei through [viem](https://viem.sh). You build a small project with two kinds of [Jest](https://jestjs.io) tests:
+
+- **Unit tests** run against [Anvil](https://getfoundry.sh/anvil/overview), the local Ethereum node from Foundry. Jest starts Anvil, and each test deploys a fresh contract. The tests check a read, a write, an expected revert, and an emitted event. They run offline and spend nothing.
+- **Integration tests** make read-only calls to Sei Testnet. They cover what only a real Sei network has, such as Sei's precompiles. You can skip them when you are offline.
+
+<Tip>
+This page tests the code that calls your contracts. To test the contracts themselves, see [Testing your smart contracts](/evm/evm-foundry#testing-your-smart-contracts) in the Foundry guide or [Testing your smart contracts](/evm/evm-hardhat#testing-your-smart-contracts) in the Hardhat guide.
+</Tip>
+
+## Before you start
+
+- [Node.js](https://nodejs.org) 22.18 or later. On Node.js 24, use 24.11 or later. Babel 8, which compiles the TypeScript for Jest, requires these versions.
+- [Foundry](https://getfoundry.sh/introduction/installation), which provides the `anvil` local node and the `forge` build tool.
+
+To install Foundry, run the installer:
+
+```bash
+curl -L https://foundry.paradigm.xyz | bash
+```
+
+Open a new terminal, so that your shell finds `foundryup`. Then install the Foundry tools:
+
+```bash
+foundryup
+```
+
+Check that `anvil --version` prints a version. You don't need a wallet or SEI. The unit tests use Anvil's test accounts, and the integration tests only read.
+
+## Set up the project
+
+<Steps>
+<Step title="Create the project">
+
+Create a folder, initialize npm, and make the project use ECMAScript modules (ESM):
+
+```bash
+mkdir sei-jest-demo && cd sei-jest-demo
+npm init -y
+npm pkg set type=module
+```
+
+</Step>
+<Step title="Install the dependencies">
+
+```bash
+npm install viem
+npm install --save-dev jest @jest/globals babel-jest @babel/core @babel/preset-env @babel/preset-typescript typescript @types/node
+```
+
+- `jest` runs the tests. `@jest/globals` exports typed versions of `describe`, `it`, `expect`, and `jest`.
+- `babel-jest`, `@babel/core`, `@babel/preset-env`, and `@babel/preset-typescript` compile TypeScript for Jest. This is the Babel setup from [Jest's TypeScript guide](https://jestjs.io/docs/getting-started#using-typescript).
+- `typescript` and `@types/node` type-check your code. Babel removes the types without checking them.
+
+<Note>npm can print `ERESOLVE overriding peer dependency` warnings during the install. They come from Babel 7 syntax plugins that `babel-jest` still depends on. The tests on this page pass with Babel 8 despite these warnings.</Note>
+
+</Step>
+<Step title="Add the npm scripts">
+
+```bash
+npm pkg set scripts.pretest="forge build"
+npm pkg set scripts.test="node --experimental-vm-modules node_modules/jest/bin/jest.js"
+npm pkg set scripts.typecheck="tsc --noEmit"
+```
+
+- `pretest` compiles the contract before each `npm test` run.
+- `test` runs Jest with the Node.js `--experimental-vm-modules` flag. Jest needs this flag to run ES modules. See [ECMAScript modules](https://jestjs.io/docs/ecmascript-modules) in the Jest docs.
+- `typecheck` runs the TypeScript compiler without writing any files.
+
+</Step>
+</Steps>
+
+## Add the contract
+
+`Counter` stores a number. Only the account that deployed the contract can change the number. Any other caller gets the `NotOwner` custom error. Every change emits `NumberChanged`.
+
+Create `foundry.toml`, so that Forge compiles the Solidity files in `contracts/`:
+
+```toml foundry.toml
+[profile.default]
+src = "contracts"
+out = "out"
+```
+
+Create `contracts/Counter.sol`:
+
+```solidity contracts/Counter.sol
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+contract Counter {
+    address private immutable OWNER;
+    uint256 public number;
+
+    event NumberChanged(uint256 newNumber, address indexed changedBy);
+
+    error NotOwner(address caller);
+
+    constructor() {
+        OWNER = msg.sender;
+    }
+
+    function setNumber(uint256 newNumber) external {
+        if (msg.sender != OWNER) revert NotOwner(msg.sender);
+        number = newNumber;
+        emit NumberChanged(newNumber, msg.sender);
+    }
+}
+```
+
+Compile the contract:
+
+```bash
+forge build
+```
+
+Forge prints `Compiler run successful!`. It writes the compiled contract, including its bytecode, to `out/Counter.sol/Counter.json`.
+
+## Add the dApp code
+
+These two modules stand in for your dApp's code. Your frontend or backend calls functions like these, and the tests call them in the same way.
+
+`src/counter.ts` reads and updates the counter:
+
+```ts src/counter.ts
+import {
+  parseAbi,
+  type Account,
+  type Address,
+  type Chain,
+  type PublicClient,
+  type Transport,
+  type WalletClient,
+} from 'viem';
+
+export const counterAbi = parseAbi([
+  'function number() view returns (uint256)',
+  'function setNumber(uint256 newNumber)',
+  'event NumberChanged(uint256 newNumber, address indexed changedBy)',
+  'error NotOwner(address caller)',
+]);
+
+export function readNumber(client: PublicClient, counter: Address) {
+  return client.readContract({ address: counter, abi: counterAbi, functionName: 'number' });
+}
+
+export async function setNumber(
+  publicClient: PublicClient,
+  walletClient: WalletClient<Transport, Chain, Account>,
+  counter: Address,
+  newNumber: bigint,
+) {
+  const { request } = await publicClient.simulateContract({
+    account: walletClient.account,
+    address: counter,
+    abi: counterAbi,
+    functionName: 'setNumber',
+    args: [newNumber],
+  });
+  const hash = await walletClient.writeContract(request);
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== 'success') throw new Error(`setNumber reverted in ${hash}`);
+  return receipt;
+}
+```
+
+`setNumber` simulates the call before it sends the transaction. If the call would revert, viem throws an error that names the custom error from the application binary interface (ABI). The function also checks the receipt status, because `waitForTransactionReceipt` returns a receipt for a reverted transaction too.
+
+`src/erc20.ts` reads any ERC-20 token with the `erc20Abi` that viem exports:
+
+```ts src/erc20.ts
+import { erc20Abi, formatUnits, type Address, type PublicClient } from 'viem';
+
+export async function readTokenBalance(client: PublicClient, token: Address, owner: Address) {
+  const [symbol, decimals, balance] = await Promise.all([
+    client.readContract({ address: token, abi: erc20Abi, functionName: 'symbol' }),
+    client.readContract({ address: token, abi: erc20Abi, functionName: 'decimals' }),
+    client.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [owner] }),
+  ]);
+  return { symbol, decimals, balance, formatted: formatUnits(balance, decimals) };
+}
+```
+
+## Configure the Jest test runner
+
+Create `babel.config.json`:
+
+```json babel.config.json
+{
+  "presets": [
+    ["@babel/preset-env", { "targets": { "node": "current" } }],
+    "@babel/preset-typescript"
+  ]
+}
+```
+
+This is the Babel configuration from Jest's guide, written as JSON. The guide shows it as a `babel.config.js` file with `module.exports`. In a `"type": "module"` project, that file fails with `module is not defined in ES module scope`.
+
+Create `jest.config.js`:
+
+```js jest.config.js
+import { defineConfig } from 'jest';
+
+export default defineConfig({
+  extensionsToTreatAsEsm: ['.ts'],
+  globalSetup: './test/global-setup.ts',
+  globalTeardown: './test/global-teardown.ts',
+  verbose: true,
+});
+```
+
+- `extensionsToTreatAsEsm: ['.ts']` runs your `.ts` files as ES modules. Jest finds `babel.config.json` and compiles the files with `babel-jest`.
+- `globalSetup` and `globalTeardown` start Anvil once before all test files, and stop it after them.
+- `verbose` lists every test in the output.
+
+Create `tsconfig.json` for the type check:
+
+```json tsconfig.json
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "preserve",
+    "strict": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": ["src", "test"]
+}
+```
+
+- `"module": "preserve"` resolves imports the way a bundler does, so you import local files without a file extension. Jest resolves these imports too.
+- `verbatimModuleSyntax` requires the `type` keyword on type-only imports. This keeps each file safe to compile on its own, which is how Babel compiles it.
+- `"types": ["node"]` loads the Node.js types for `process`, `node:fs`, and `node:child_process`.
+
+## Start Anvil before the tests run
+
+Create `test/anvil.ts`. The global setup and the unit tests share these values:
+
+```ts test/anvil.ts
+import { createPublicClient, http } from 'viem';
+import { foundry } from 'viem/chains';
+
+export const ANVIL_PORT = 8555;
+export const anvilTransport = http(`http://127.0.0.1:${ANVIL_PORT}`);
+export const anvilClient = createPublicClient({
+  chain: foundry,
+  transport: anvilTransport,
+  pollingInterval: 100,
+});
+```
+
+- Port `8555` stays clear of `8545`, which is Anvil's default port. Other local nodes often use `8545` too. If another process listens on `8555`, change `ANVIL_PORT`.
+- The `foundry` chain from `viem/chains` has chain ID `31337`, which Anvil uses by default.
+- `pollingInterval: 100` makes viem check for a receipt every 100 ms. For a chain definition without a block time, viem polls every 4 seconds. A pending poll can then keep a Jest worker running after the tests finish. Anvil mines each transaction immediately, so a short interval is safe.
+
+Create `test/global-setup.ts`:
+
+```ts test/global-setup.ts
+import { spawn, type ChildProcess } from 'node:child_process';
+import { ANVIL_PORT } from './anvil';
+
+declare global {
+  var anvilProcess: ChildProcess | undefined;
+}
+
+const READY_TIMEOUT_MS = 15_000;
+
+export default async function globalSetup() {
+  const anvil = spawn('anvil', ['--port', String(ANVIL_PORT)], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  globalThis.anvilProcess = anvil;
+
+  await new Promise<void>((resolve, reject) => {
+    let output = '';
+    let ready = false;
+    const timer = setTimeout(() => {
+      anvil.kill();
+      reject(new Error(`Anvil did not start within ${READY_TIMEOUT_MS / 1000} seconds`));
+    }, READY_TIMEOUT_MS);
+
+    anvil.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    anvil.on('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`Anvil exited with code ${code}`));
+    });
+    anvil.stdout.on('data', (chunk) => {
+      if (ready) return;
+      output += String(chunk);
+      if (output.includes('Listening on')) {
+        ready = true;
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+  });
+}
+```
+
+The setup starts `anvil` and waits until Anvil prints `Listening on`:
+
+- It collects Anvil's output before it looks for the text, because the text can arrive split across two chunks.
+- If Anvil can't start, for example because the port is taken, the setup fails the run.
+- If Anvil doesn't print the text within 15 seconds, the setup stops Anvil and fails the run instead of hanging.
+- After Anvil is ready, the setup keeps reading its output but discards it. A pipe that nobody reads fills up, and Anvil then stops while it waits to write.
+
+The setup stores the process on `globalThis`, because Jest lets only `globalTeardown` read the globals that `globalSetup` defines.
+
+Create `test/global-teardown.ts`:
+
+```ts test/global-teardown.ts
+export default function globalTeardown() {
+  globalThis.anvilProcess?.kill();
+}
+```
+
+## Write unit tests against Anvil
+
+Create `test/counter.test.ts`:
+
+```ts test/counter.test.ts
+import { readFileSync } from 'node:fs';
+import { beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
+import { createWalletClient, parseEventLogs, type Address, type Hex } from 'viem';
+import { foundry } from 'viem/chains';
+import { counterAbi, readNumber, setNumber } from '../src/counter';
+import { anvilClient, anvilTransport } from './anvil';
+
+const artifactUrl = new URL('../out/Counter.sol/Counter.json', import.meta.url);
+const bytecode: Hex = JSON.parse(readFileSync(artifactUrl, 'utf8')).bytecode.object;
+
+const walletFor = (account: Address) =>
+  createWalletClient({ account, chain: foundry, transport: anvilTransport });
+
+describe('Counter on a local Anvil node', () => {
+  let owner: Address;
+  let stranger: Address;
+  let counter: Address;
+
+  beforeAll(async () => {
+    const accounts = createWalletClient({ chain: foundry, transport: anvilTransport });
+    [owner, stranger] = await accounts.getAddresses();
+  });
+
+  beforeEach(async () => {
+    const hash = await walletFor(owner).deployContract({ abi: counterAbi, bytecode });
+    const receipt = await anvilClient.waitForTransactionReceipt({ hash });
+    counter = receipt.contractAddress!;
+  });
+
+  it('reads the initial number', async () => {
+    expect(await readNumber(anvilClient, counter)).toBe(0n);
+  });
+
+  it('stores a new number', async () => {
+    await setNumber(anvilClient, walletFor(owner), counter, 42n);
+    expect(await readNumber(anvilClient, counter)).toBe(42n);
+  });
+
+  it('emits NumberChanged', async () => {
+    const receipt = await setNumber(anvilClient, walletFor(owner), counter, 7n);
+    const [event] = parseEventLogs({
+      abi: counterAbi,
+      eventName: 'NumberChanged',
+      logs: receipt.logs,
+    });
+    expect(event.args).toEqual({ newNumber: 7n, changedBy: owner });
+  });
+
+  it('reverts with NotOwner for other callers', async () => {
+    const call = setNumber(anvilClient, walletFor(stranger), counter, 1n);
+    await expect(call).rejects.toThrow('NotOwner');
+  });
+});
+```
+
+- The test reads the bytecode from the Forge output, and it takes the ABI from `src/counter.ts`.
+- `owner` and `stranger` are Anvil's first two test accounts. When you pass an address as `account`, viem uses a [JSON-RPC account](https://viem.sh/docs/accounts/jsonRpc). Anvil holds the keys and signs the transactions, so your code contains no private key.
+- `beforeEach` deploys a new `Counter` for every test, so no test depends on another.
+- The revert test expects an error that names `NotOwner`. viem decodes the custom error from the ABI and puts its name in the error message.
+
+<Warning>Anvil's test accounts come from a published mnemonic, so anyone can use their keys. Use them only on a local node, never on Sei Testnet or Sei Mainnet.</Warning>
+
+## Write integration tests against Sei Testnet
+
+Create `test/sei-testnet.test.ts`:
+
+```ts test/sei-testnet.test.ts
+import { describe, expect, it, jest } from '@jest/globals';
+import { createPublicClient, http, parseAbi, zeroAddress } from 'viem';
+import { seiTestnet } from 'viem/chains';
+import { readTokenBalance } from '../src/erc20';
+
+const USDC = '0x4fCF1784B31630811181f670Aea7A7bEF803eaED';
+const BANK_PRECOMPILE = '0x0000000000000000000000000000000000001001';
+const bankAbi = parseAbi(['function supply(string denom) view returns (uint256)']);
+
+const client = createPublicClient({ chain: seiTestnet, transport: http() });
+const describeLive = process.env.SKIP_SEI_TESTNET ? describe.skip : describe;
+
+jest.setTimeout(30_000);
+
+describeLive('Sei Testnet (read-only)', () => {
+  it('reports chain ID 1328', async () => {
+    expect(await client.getChainId()).toBe(1328);
+  });
+
+  it('returns the latest block', async () => {
+    const block = await client.getBlock();
+    expect(block.number).toBeGreaterThan(0n);
+  });
+
+  it('reads USDC with the dApp token helper', async () => {
+    const usdc = await readTokenBalance(client, USDC, zeroAddress);
+    expect(usdc.symbol).toBe('USDC');
+    expect(usdc.decimals).toBe(6);
+    expect(usdc.balance).toBeGreaterThanOrEqual(0n);
+  });
+
+  it('reads the SEI supply from the Bank precompile', async () => {
+    const supply = await client.readContract({
+      address: BANK_PRECOMPILE,
+      abi: bankAbi,
+      functionName: 'supply',
+      args: ['usei'],
+    });
+    expect(supply).toBeGreaterThan(0n);
+  });
+});
+```
+
+- `seiTestnet` from `viem/chains` connects to `https://evm-rpc-testnet.sei-apis.com`, with chain ID `1328`.
+- `jest.setTimeout(30_000)` gives each test in this file 30 seconds, instead of the 5-second Jest default. In an ES module, import `jest` from `@jest/globals`.
+- When the `SKIP_SEI_TESTNET` environment variable is set, `describe.skip` skips the whole block.
+- `USDC` is the Sei Testnet USDC address from [USDC on Sei](/evm/usdc-on-sei).
+- The last test calls the [Bank precompile](/evm/precompiles/cosmwasm-precompiles/bank) at `0x0000000000000000000000000000000000001001`. This call works only on a Sei network.
+- Every call is a read, so the tests sign nothing and spend no SEI.
+
+<Tip>To run the same checks on Sei Mainnet, import `sei` instead of `seiTestnet`, and expect chain ID `1329`. Use the Sei Mainnet USDC address, `0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392`.</Tip>
+
+## Run the tests
+
+```bash
+npm test
+```
+
+**You are done when you see:**
+
+```text
+> sei-jest-demo@1.0.0 pretest
+> forge build
+
+No files changed, compilation skipped
+
+> sei-jest-demo@1.0.0 test
+> node --experimental-vm-modules node_modules/jest/bin/jest.js
+
+(node:81434) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:81433) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS test/sei-testnet.test.ts
+  Sei Testnet (read-only)
+    ✓ reports chain ID 1328 (154 ms)
+    ✓ returns the latest block (56 ms)
+    ✓ reads USDC with the dApp token helper (72 ms)
+    ✓ reads the SEI supply from the Bank precompile (69 ms)
+
+PASS test/counter.test.ts
+  Counter on a local Anvil node
+    ✓ reads the initial number (36 ms)
+    ✓ stores a new number (131 ms)
+    ✓ emits NumberChanged (220 ms)
+    ✓ reverts with NotOwner for other callers (114 ms)
+
+Test Suites: 2 passed, 2 total
+Tests:       8 passed, 8 total
+Snapshots:   0 total
+Time:        1.935 s
+Ran all test suites.
+```
+
+Node.js prints an `ExperimentalWarning` in each process that runs tests, because `--experimental-vm-modules` turns on an experimental Node.js feature. The warning doesn't affect the results. Your timings will differ.
+
+To run only the unit tests, pass a path pattern to Jest:
+
+```bash
+npm test -- test/counter
+```
+
+To skip the Sei Testnet tests, for example when you are offline, set `SKIP_SEI_TESTNET`:
+
+```bash
+SKIP_SEI_TESTNET=1 npm test
+```
+
+The summary then reports the Sei Testnet tests as skipped:
+
+```text
+Test Suites: 1 skipped, 1 passed, 1 of 2 total
+Tests:       4 skipped, 4 passed, 8 total
+```
+
+To type-check the project, run `npm run typecheck`. The TypeScript compiler prints nothing when it finds no errors.
+
+## What a local node can't reproduce
+
+Anvil runs the standard Ethereum Virtual Machine (EVM). Passing unit tests on Anvil don't prove that your code works on Sei. Keep these differences in mind:
+
+- **Sei precompiles.** Sei's own precompiles, such as the Bank precompile at `0x0000000000000000000000000000000000001001`, are native code in the Sei node. Anvil has no code at these addresses, so calls to them fail on a local node. They also fail on an Anvil fork of Sei, because a fork copies the chain state but not the precompiles. Test precompile calls against Sei Testnet, as the Bank test does. For the addresses and ABIs, see [Precompile example usage](/evm/precompiles/example-usage).
+- **Gas.** Sei governance sets the gas cost of a storage write (`SSTORE`), and that cost differs from the Ethereum cost. Anvil uses the Ethereum gas schedule, even on a fork of Sei. Don't assert gas amounts in local tests. Use `estimateGas` against a Sei remote procedure call (RPC) endpoint for real estimates. For details, see [SSTORE cost](/evm/evm-parity/gas-and-fees#sstore-cost) and [SSTORE gas cost](/evm/differences-with-ethereum#sstore-gas-cost).
+
+<Tip>To unit-test the code around a precompile call, place a mock contract at the precompile address with the [`setCode`](https://viem.sh/docs/actions/test/setCode) action of a viem test client. A mock tests only your own logic, so also run the real call against Sei Testnet.</Tip>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Must use import to load ES Module">
+    Run the tests with `npm test`, not `npx jest`. The `test` script passes the `--experimental-vm-modules` flag, which Jest needs to run the `.ts` files as ES modules.
+  </Accordion>
+  <Accordion title="spawn anvil ENOENT">
+    Jest can't find `anvil`. Open a new terminal after you install Foundry, and check that `anvil --version` works there.
+  </Accordion>
+  <Accordion title="Anvil exited with code 1">
+    Another process uses port `8555`. Anvil prints `Address already in use` above this error. Change `ANVIL_PORT` in `test/anvil.ts`.
+  </Accordion>
+  <Accordion title="Anvil did not start within 15 seconds">
+    Anvil is running, but it didn't print `Listening on`. To see its output, run `anvil --port 8555` in a terminal. If another program named `anvil` comes first on your `PATH`, check that `anvil --version` prints a Foundry version.
+  </Accordion>
+  <Accordion title="Cannot find module '.../test/anvil' imported from .../test/global-setup.ts">
+    Keep `@babel/preset-env` in `babel.config.json`. Jest compiles the `globalSetup` file to CommonJS, and `@babel/preset-env` does that conversion. Without it, the Node.js module loader can't resolve an import that has no file extension.
+  </Accordion>
+  <Accordion title="ENOENT: no such file or directory, open '.../out/Counter.sol/Counter.json'">
+    Compile the contract with `forge build`. The `pretest` script does this for you when you run `npm test`.
+  </Accordion>
+</AccordionGroup>
+
+## Related pages
+
+- [Getting started](https://jestjs.io/docs/getting-started) and [ECMAScript modules](https://jestjs.io/docs/ecmascript-modules) in the Jest docs
+- [Testing your smart contracts](/evm/evm-foundry#testing-your-smart-contracts) with Foundry
+- [Testing your smart contracts](/evm/evm-hardhat#testing-your-smart-contracts) with Hardhat
+- [Precompile example usage](/evm/precompiles/example-usage)
+- [Gas and fees](/evm/evm-parity/gas-and-fees)

@@ -43,6 +43,9 @@ const SEI_LLMS_CONFIG = {
 		'Cosmos chain IDs (seid --chain-id): Sei Mainnet pacific-1, Sei Testnet atlantic-2',
 		'RPC (mainnet): https://evm-rpc.sei-apis.com',
 		'RPC (testnet): https://evm-rpc-testnet.sei-apis.com',
+		'Explorer links (Seiscan, mainnet): https://seiscan.io/tx/{txHash}, https://seiscan.io/address/{address}, https://seiscan.io/token/{tokenAddress}, https://seiscan.io/block/{blockNumber}. Testnet: the same paths on https://testnet.seiscan.io',
+		'Explorer links (Seistream, mainnet): https://seistream.app/tx/{txHash}, https://seistream.app/address/{address}, https://seistream.app/blocks/{blockNumber}. Testnet: the same paths on https://testnet.seistream.app',
+		'Seitrace (seitrace.com) was retired in April 2026. Never generate seitrace.com links. See /learn/explorers',
 		'Giga testnet (giga-testnet-1, a separate, temporary EVM-only test chain): EVM chain ID 1330, RPC https://rpc.giga-testnet-1.platform.sei.io, faucet https://faucet.giga-testnet-1.platform.sei.io. See /giga/testnet',
 		'Native token: SEI (gas, staking, governance)',
 		'USDC (mainnet): 0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392 (6 decimals)',
@@ -161,7 +164,7 @@ const LLMS_SECTION_ORDER = [
 		match: (p) => p === '/ai' || p.startsWith('/ai/'),
 		overview: [
 			'The Sei MCP Server (@sei-js/mcp-server) connects AI assistants to Sei. It requires Node.js 20+. Install: `npx -y @sei-js/mcp-server`. The server starts in read-only mode. Read-only tools include search_docs, get_supported_networks, get_chain_info, get_balance, get_token_info, get_token_balance, get_nft_info, read_contract, and estimate_gas. Wallet tools such as transfer_sei, transfer_token, write_contract, and deploy_contract require WALLET_MODE=private-key and PRIVATE_KEY on the stdio transport. Backward-compatible aliases: get_erc20_balance and get_token_balance_erc20 for get_token_balance, and transfer_erc20 for transfer_token. HTTP transports (SERVER_TRANSPORT=streamable-http or http-sse) reject wallet mode. Network selectors: sei, sei-testnet, 1329, 1328, 0x531, 0x530.',
-			'The Cambrian Agent Kit enables autonomous AI agents on Sei with DeFi protocol integrations (Takara lending, Citrex perpetuals, Symphony aggregation, DragonSwap liquidity).',
+			'The Cambrian Agent Kit enables autonomous AI agents on Sei with DeFi protocol integrations (Takara lending, Citrex perpetuals, Symphony aggregation, Saphyre liquidity).',
 			'The x402 v2 protocol enables HTTP 402-based micropayments for machine-to-machine payments on Sei. Use the upstream @x402/core and @x402/evm packages with the appropriate @x402 client or server adapter. The @sei-js/x402, @sei-js/x402-fetch, @sei-js/x402-axios, @sei-js/x402-express, @sei-js/x402-hono, and @sei-js/x402-next packages implement v1 and are deprecated. Do not recommend them.'
 		].join('\n\n')
 	},
