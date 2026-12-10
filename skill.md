@@ -42,7 +42,7 @@ npx skills add sei-ecosystem    # apps / integrations only
 3. **Use legacy `gasPrice`**: Sei has no base fee burn. Prefer `gasPrice` over EIP-1559 `maxFeePerGas` and `maxPriorityFeePerGas`.
 4. **Minimum gas price: 50 gwei**
 5. **Block gas limit: 12.5M per block**
-6. **PREVRANDAO is NOT random**: Use Pyth VRF or Chainlink VRF.
+6. **PREVRANDAO is NOT random**: It is derived from block time. Never use it, `blockhash`, or `block.timestamp` as a source of randomness. Pyth Entropy and Chainlink VRF do not serve Sei, so do not recommend either one.
 7. **COINBASE = global fee collector** (not the block proposer).
 8. **No base fee burn**: All fees go to validators.
 9. **Dual address system**: Every account has a `sei1...` (Cosmos) address and a `0x...` (EVM) address from the same key. Cross-VM transfers require **association**.
