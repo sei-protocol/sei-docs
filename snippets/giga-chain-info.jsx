@@ -284,7 +284,8 @@ export const GigaChainInfo = () => {
         {files.map((file, index) => {
           const href = toHref(file.path);
           const name = file.path.split('/').pop();
-          const fromSums = sums[name] || null;
+          // name comes from info.json, so it can match an inherited key such as __proto__.
+          const fromSums = stringField(sums, name);
           const infoSum = stringField(info, `${file.key}_sha256`);
           const fromInfo = infoSum && /^[0-9a-fA-F]{64}$/.test(infoSum) ? infoSum.toLowerCase() : null;
           // The two files are fetched separately, so a deploy between the fetches can make them disagree.
