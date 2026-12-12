@@ -155,8 +155,10 @@ export const GigaChainInfo = () => {
       />
     );
 
-  const evmChainId = info ? Number(info.evm_chain_id) : NaN;
-  const hasEvmChainId = Number.isInteger(evmChainId);
+  const rawEvmChainId = info && info.evm_chain_id;
+  const evmChainId =
+    typeof rawEvmChainId === 'number' || (typeof rawEvmChainId === 'string' && /^\d+$/.test(rawEvmChainId)) ? Number(rawEvmChainId) : NaN;
+  const hasEvmChainId = Number.isSafeInteger(evmChainId) && evmChainId > 0;
   const stateSync = info && info.state_sync && info.state_sync.bucket ? info.state_sync : null;
   const stateSyncUri = stateSync ? `s3://${stateSync.bucket}/${stateSync.prefix || ''}` : null;
   const p2p = info && info.public_p2p === true ? 'Allowlisted' : info && info.public_p2p === false ? 'Not public' : null;
@@ -276,7 +278,11 @@ export const GigaChainInfo = () => {
         {files.map((file, index) => {
           const href = toHref(file.path);
           const name = file.path.split('/').pop();
-          const checksum = sums[name] || (info && info[`${file.key}_sha256`]) || null;
+          const fromSums = sums[name] || null;
+          const fromInfo = info && typeof info[`${file.key}_sha256`] === 'string' ? info[`${file.key}_sha256`].toLowerCase() : null;
+          // The two files are fetched separately, so a deploy between the fetches can make them disagree.
+          const conflict = Boolean(fromSums && fromInfo && fromSums !== fromInfo);
+          const checksum = conflict ? null : fromSums || fromInfo;
           const listsChecksum = file.key !== 'sha256sums' && file.key !== 'info';
           return (
             <li key={file.key} className="m-0 py-2.5" style={index === 0 ? undefined : { borderTop: `1px solid ${HAIRLINE}` }}>
@@ -296,7 +302,11 @@ export const GigaChainInfo = () => {
                 </span>
               )}
               {file.description ? <p className="m-0 mt-0.5 text-[13px] text-neutral-600 dark:text-neutral-400">{file.description}</p> : null}
-              {listsChecksum && checksum ? (
+              {listsChecksum && conflict ? (
+                <p className="m-0 mt-1 text-[12px] text-amber-700 dark:text-amber-400">
+                  info.json and SHA256SUMS list different checksums for this file. Reload the page to fetch both again.
+                </p>
+              ) : listsChecksum && checksum ? (
                 <div className="mt-1 flex items-start justify-between gap-2">
                   <span className="min-w-0 break-all text-[11.5px] text-neutral-700 dark:text-neutral-300" style={monoStyle}>
                     sha256 {checksum}
