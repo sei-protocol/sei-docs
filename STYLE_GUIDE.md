@@ -59,7 +59,7 @@ The EVM section is the primary developer resource for building on Sei. It covers
 - **Frontend Development**: Sei Global Wallet, building frontends
 - **Smart Contracts**: Development with Hardhat/Foundry, contract wizard, debugging, tracing, verification, precompiles
 - **Developer tooling**: sei-js packages, Scaffold Sei, MCP Server, x402, and Ledger
-- **Ecosystem Tutorials**: Indexers, wallet integrations, bridging, AI tooling, oracles, VRF
+- **Ecosystem Tutorials**: Indexers, wallet integrations, bridging, AI tooling, oracles
 - **Reference**: Transactions, RPC reference, tokens, changelog, ecosystem contracts
 - **Hardware Wallets**: Ledger integration with Ethers
 
