@@ -155,12 +155,18 @@ export const GigaChainInfo = () => {
       />
     );
 
+  // React throws while rendering an object child, outside load's try/catch, so remote fields render only as strings.
+  const stringField = (source, key) => (source && typeof source[key] === 'string' ? source[key] : null);
+
   const rawEvmChainId = info && info.evm_chain_id;
   const evmChainId =
     typeof rawEvmChainId === 'number' || (typeof rawEvmChainId === 'string' && /^\d+$/.test(rawEvmChainId)) ? Number(rawEvmChainId) : NaN;
   const hasEvmChainId = Number.isSafeInteger(evmChainId) && evmChainId > 0;
-  const stateSync = info && info.state_sync && info.state_sync.bucket ? info.state_sync : null;
-  const stateSyncUri = stateSync ? `s3://${stateSync.bucket}/${stateSync.prefix || ''}` : null;
+  const rpcUrl = stringField(info, 'rpc_url');
+  const wsUrl = stringField(info, 'ws_url');
+  const faucetUrl = stringField(info, 'faucet_url');
+  const stateSync = info && stringField(info.state_sync, 'bucket') ? info.state_sync : null;
+  const stateSyncUri = stateSync ? `s3://${stateSync.bucket}/${stringField(stateSync, 'prefix') || ''}` : null;
   const p2p = info && info.public_p2p === true ? 'Allowlisted' : info && info.public_p2p === false ? 'Not public' : null;
 
   const rows = [
@@ -170,10 +176,10 @@ export const GigaChainInfo = () => {
       value: hasEvmChainId ? `${evmChainId} (0x${evmChainId.toString(16)})` : null,
       copyValue: hasEvmChainId ? String(evmChainId) : null
     },
-    { label: 'EVM RPC', value: info && info.rpc_url, copyValue: info && info.rpc_url },
-    { label: 'WebSocket', value: info && info.ws_url, copyValue: info && info.ws_url },
-    { label: 'Faucet', value: info && info.faucet_url, href: info && toHref(info.faucet_url) },
-    { label: 'State sync', value: stateSyncUri, copyValue: stateSyncUri, note: stateSync && stateSync.region },
+    { label: 'EVM RPC', value: rpcUrl, copyValue: rpcUrl },
+    { label: 'WebSocket', value: wsUrl, copyValue: wsUrl },
+    { label: 'Faucet', value: faucetUrl, href: toHref(faucetUrl) },
+    { label: 'State sync', value: stateSyncUri, copyValue: stateSyncUri, note: stringField(stateSync, 'region') },
     { label: 'Validator P2P', value: p2p }
   ].filter((row) => phase !== 'live' || row.value);
 
@@ -279,7 +285,8 @@ export const GigaChainInfo = () => {
           const href = toHref(file.path);
           const name = file.path.split('/').pop();
           const fromSums = sums[name] || null;
-          const fromInfo = info && typeof info[`${file.key}_sha256`] === 'string' ? info[`${file.key}_sha256`].toLowerCase() : null;
+          const infoSum = stringField(info, `${file.key}_sha256`);
+          const fromInfo = infoSum && /^[0-9a-fA-F]{64}$/.test(infoSum) ? infoSum.toLowerCase() : null;
           // The two files are fetched separately, so a deploy between the fetches can make them disagree.
           const conflict = Boolean(fromSums && fromInfo && fromSums !== fromInfo);
           const checksum = conflict ? null : fromSums || fromInfo;
