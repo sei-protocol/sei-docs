@@ -1,0 +1,319 @@
+---
+title: 'Add Privy embedded wallets to your Sei dApp'
+sidebarTitle: 'Privy'
+description: 'Use Privy to log users in with email or Google, create an embedded wallet on login, and send a transaction on Sei Testnet from a React app.'
+keywords: ['privy', 'embedded wallet', 'social login', 'email login', 'react', 'viem', 'sei testnet']
+---
+
+[Privy](https://docs.privy.io) provides user authentication and embedded wallets. Users log in with email or a social account, and Privy creates a wallet for them inside your dApp. They don't need a browser extension.
+
+Privy works with any Ethereum Virtual Machine (EVM) chain. You add Sei in code with the `sei` and `seiTestnet` chain definitions from viem.
+
+In this guide, you build a React app that does the following:
+
+1. Logs users in with email or Google through the Privy login modal.
+2. Creates an embedded wallet for each new user.
+3. Shows the wallet address and its SEI balance on Sei Testnet.
+4. Sends a transaction on Sei Testnet.
+
+<Info>
+This guide covers wallets that your users control. For wallets that your backend or an AI agent controls, see [Agentic wallets](/ai/agentic-wallets).
+</Info>
+
+## Before you start
+
+You need:
+
+- Node.js 20.19 or later. The current Vite release requires Node.js 20.19+ or 22.12+.
+- A [Privy account](https://dashboard.privy.io).
+- Testnet SEI from the [Sei faucet](/learn/faucet). You send it to the embedded wallet after you log in.
+
+## Set up the dashboard
+
+<Steps>
+<Step title="Create an app">
+Sign in to the [Privy Dashboard](https://dashboard.privy.io) and create an app. Privy recommends a separate app for each environment, such as development and production.
+</Step>
+<Step title="Copy your app ID">
+Open **Configuration** > **App settings** > **Basics** and copy the **App ID**. The app ID is a public value. Never put the app secret in client code.
+</Step>
+<Step title="Turn on login methods">
+Open **Configuration** > **Authentication**. Turn on **Email**. Then turn on **Google** in the social providers. Privy's default Google credentials work while you develop. For details, see [Configure login methods](https://docs.privy.io/basics/get-started/dashboard/configure-login-methods).
+</Step>
+</Steps>
+
+<Note>
+Allowed domains restrict which websites can use your app ID. Privy recommends them for production websites. Before you go live, add your domain under **Configuration** > **App settings** > **Domains**.
+</Note>
+
+## Create the project
+
+Create a React app with Vite. Then install the Privy React software development kit (SDK) and viem:
+
+```bash
+npm create vite@latest sei-privy-dapp -- --template react-ts
+cd sei-privy-dapp
+npm install @privy-io/react-auth@3 viem@2
+```
+
+Create a `.env.local` file in the project root. Add your app ID:
+
+```bash title=".env.local"
+VITE_PRIVY_APP_ID=your-privy-app-id
+```
+
+Vite exposes variables that start with `VITE_` to your app code.
+
+## Configure the provider for Sei
+
+Replace the contents of `src/main.tsx`:
+
+```tsx title="src/main.tsx"
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { PrivyProvider } from '@privy-io/react-auth';
+import { sei, seiTestnet } from 'viem/chains';
+import App from './App';
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <PrivyProvider
+      appId={import.meta.env.VITE_PRIVY_APP_ID}
+      config={{
+        loginMethods: ['email', 'google'],
+        embeddedWallets: {
+          ethereum: { createOnLogin: 'users-without-wallets' }
+        },
+        defaultChain: seiTestnet,
+        supportedChains: [seiTestnet, sei]
+      }}>
+      <App />
+    </PrivyProvider>
+  </StrictMode>
+);
+```
+
+The `config` object sets up Privy for Sei:
+
+| Option | What it does |
+| --- | --- |
+| `loginMethods` | Shows email and Google in the login modal. Each method must also be turned on in the dashboard. |
+| `embeddedWallets.ethereum.createOnLogin` | Creates an embedded wallet for each user who logs in without a wallet. The default is `'off'`. |
+| `defaultChain` | Starts new embedded wallets on Sei Testnet. |
+| `supportedChains` | Lists the networks that wallets can use in your dApp. Privy throws an error if you send a transaction on another network. |
+
+<Warning>
+Privy creates wallets on login only when users log in through the Privy modal. If you build your own login screen with hooks such as `useLoginWithEmail`, create the wallet yourself. See [Create a wallet](https://docs.privy.io/wallets/wallets/create/create-a-wallet).
+</Warning>
+
+## Log in and send a transaction
+
+Replace the contents of `src/App.tsx`:
+
+```tsx title="src/App.tsx"
+import { useEffect, useState } from 'react';
+import { usePrivy, useSendTransaction, useWallets } from '@privy-io/react-auth';
+import { createPublicClient, formatEther, getAddress, http, parseEther, type Address } from 'viem';
+import { seiTestnet } from 'viem/chains';
+
+const publicClient = createPublicClient({
+  chain: seiTestnet,
+  transport: http('https://evm-rpc-testnet.sei-apis.com')
+});
+
+export default function App() {
+  const { ready, authenticated, login, logout } = usePrivy();
+  const { wallets } = useWallets();
+  const embeddedWallet = wallets.find((wallet) => wallet.walletClientType === 'privy');
+
+  if (!ready) return <p>Loading…</p>;
+  if (!authenticated) return <button onClick={login}>Log in</button>;
+
+  return (
+    <main>
+      {embeddedWallet ? (
+        <Wallet address={getAddress(embeddedWallet.address)} />
+      ) : (
+        <p>Creating your wallet…</p>
+      )}
+      <button onClick={logout}>Log out</button>
+    </main>
+  );
+}
+
+function Wallet({ address }: { address: Address }) {
+  const { sendTransaction } = useSendTransaction();
+  const [balance, setBalance] = useState<bigint>();
+  const [txHash, setTxHash] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const loadBalance = () => publicClient.getBalance({ address }).then(setBalance);
+    loadBalance();
+    const interval = setInterval(loadBalance, 5000);
+    return () => clearInterval(interval);
+  }, [address]);
+
+  async function sendToSelf() {
+    setError('');
+    try {
+      const { hash } = await sendTransaction(
+        { to: address, value: parseEther('0.001'), chainId: seiTestnet.id },
+        { address }
+      );
+      await publicClient.waitForTransactionReceipt({ hash });
+      setTxHash(hash);
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  return (
+    <section>
+      <p>Address: {address}</p>
+      <p>Balance: {balance === undefined ? '…' : formatEther(balance)} SEI</p>
+      <button onClick={sendToSelf}>Send 0.001 SEI to yourself</button>
+      {txHash && (
+        <p>
+          Transaction: <a href={`https://testnet.seiscan.io/tx/${txHash}`}>{txHash}</a>
+        </p>
+      )}
+      {error && <p>{error}</p>}
+    </section>
+  );
+}
+```
+
+How the code works:
+
+- `usePrivy` returns the login state and the `login` and `logout` functions. Privy recommends that you wait until `ready` is `true` before you read the state.
+- `useWallets` returns the connected wallets. The embedded wallet has the `walletClientType` value `'privy'`. Right after the first login, the embedded wallet can take a moment to appear.
+- The viem public client reads the balance from Sei Testnet every five seconds. It also waits for the transaction receipt.
+- `useSendTransaction` sends the transaction from the embedded wallet and returns its hash. By default, Privy asks the user to confirm in a modal first. The `chainId` field sends the transaction on Sei Testnet. The `address` option picks the embedded wallet.
+
+## Run the dApp
+
+Start the development server:
+
+```bash
+npm run dev
+```
+
+Open `http://localhost:5173`. Then follow these steps:
+
+1. Click **Log in**. Log in with your email or your Google account.
+2. Wait for the page to show your wallet address. Copy the address.
+3. Send testnet SEI to the address from the [Sei faucet](/learn/faucet). The balance updates within a few seconds.
+4. Click **Send 0.001 SEI to yourself**. Approve the transaction in the Privy modal.
+
+<Check>
+The page shows your embedded wallet address and its SEI balance. After the transaction confirms, the hash links to the transaction on [Seiscan](https://testnet.seiscan.io).
+</Check>
+
+## Use wagmi hooks
+
+If your dApp uses wagmi, Privy keeps wagmi in sync with the user's wallets through `@privy-io/wagmi`. Use Privy to log users in and create wallets. Use wagmi hooks to read data and send transactions.
+
+Install the adapter, wagmi 2, and TanStack Query:
+
+```bash
+npm install @privy-io/wagmi@4 wagmi@2 @tanstack/react-query@5
+```
+
+Then wrap your app with the wagmi providers inside `PrivyProvider`:
+
+```tsx title="src/main.tsx"
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { PrivyProvider } from '@privy-io/react-auth';
+import { createConfig, WagmiProvider } from '@privy-io/wagmi';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { http } from 'wagmi';
+import { sei, seiTestnet } from 'viem/chains';
+import App from './App';
+
+const queryClient = new QueryClient();
+
+const wagmiConfig = createConfig({
+  chains: [seiTestnet, sei],
+  transports: {
+    [seiTestnet.id]: http('https://evm-rpc-testnet.sei-apis.com'),
+    [sei.id]: http('https://evm-rpc.sei-apis.com')
+  }
+});
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <PrivyProvider
+      appId={import.meta.env.VITE_PRIVY_APP_ID}
+      config={{
+        loginMethods: ['email', 'google'],
+        embeddedWallets: {
+          ethereum: { createOnLogin: 'users-without-wallets' }
+        },
+        defaultChain: seiTestnet,
+        supportedChains: [seiTestnet, sei]
+      }}>
+      <QueryClientProvider client={queryClient}>
+        <WagmiProvider config={wagmiConfig}>
+          <App />
+        </WagmiProvider>
+      </QueryClientProvider>
+    </PrivyProvider>
+  </StrictMode>
+);
+```
+
+Import `createConfig` and `WagmiProvider` from `@privy-io/wagmi`, not from `wagmi`. The wagmi `chains` list should match `supportedChains`. Components inside the providers can then use wagmi hooks, such as `useAccount`, `useBalance`, and `useSendTransaction`. For details, see [Integrating with wagmi](https://docs.privy.io/wallets/connectors/ethereum/integrations/wagmi).
+
+## Use your own RPC endpoints
+
+Privy hosts remote procedure call (RPC) endpoints for some chains, but not for Sei. For Sei, Privy sends embedded wallet requests to the RPC URL in the viem chain definition, which is the public Sei endpoint. To use a dedicated endpoint, wrap each chain with `addRpcUrlOverrideToChain`:
+
+```ts title="src/chains.ts"
+import { addRpcUrlOverrideToChain } from '@privy-io/react-auth';
+import { sei, seiTestnet } from 'viem/chains';
+
+export const seiWithRpc = addRpcUrlOverrideToChain(sei, 'https://your-sei-mainnet-rpc.example');
+export const seiTestnetWithRpc = addRpcUrlOverrideToChain(seiTestnet, 'https://your-sei-testnet-rpc.example');
+```
+
+Pass these chains to `defaultChain` and `supportedChains` instead of `sei` and `seiTestnet`. For a list of providers, see [RPC providers](/learn/rpc-providers).
+
+## Troubleshooting
+
+<AccordionGroup>
+<Accordion title="The page is blank, and the console shows an invalid Privy app ID error">
+`PrivyProvider` throws `Cannot initialize the Privy provider with an invalid Privy app ID` when the app ID isn't a 25-character string. Check that `.env.local` sets `VITE_PRIVY_APP_ID` to the app ID from the dashboard. Then restart the development server.
+</Accordion>
+<Accordion title="The page stays on Loading…">
+If the console shows `PrivyApiError: Invalid Privy app ID`, the app ID doesn't match a Privy app. Copy the app ID again from **Configuration** > **App settings** > **Basics**.
+</Accordion>
+<Accordion title="Embedded wallet is only available over HTTPS">
+Privy embedded wallets need HTTPS on every host except `localhost` and `127.0.0.1`. To test the dApp from another device, serve it over HTTPS.
+</Accordion>
+<Accordion title="The page shows Creating your wallet… and never changes">
+Privy creates wallets on login only through the Privy modal, and only when `createOnLogin` is set. Check that you call `login` from `usePrivy` and that `embeddedWallets.ethereum.createOnLogin` is `'users-without-wallets'` or `'all-users'`.
+</Accordion>
+<Accordion title="PrivyProvider throws a chain configuration error">
+`supportedChains` can't be an empty array, and `defaultChain` must also be in `supportedChains`.
+</Accordion>
+<Accordion title="A login method doesn't appear in the modal">
+Every method in `loginMethods` must also be turned on in the dashboard.
+</Accordion>
+<Accordion title="The transaction fails with insufficient funds">
+The embedded wallet needs testnet SEI to pay for gas. Send testnet SEI to the wallet address from the [Sei faucet](/learn/faucet).
+</Accordion>
+<Accordion title="wagmi hooks don't see the Privy wallet">
+Import `createConfig` and `WagmiProvider` from `@privy-io/wagmi`. Render `QueryClientProvider` inside `PrivyProvider`, and `WagmiProvider` inside `QueryClientProvider`.
+</Accordion>
+</AccordionGroup>
+
+## Resources
+
+- [Privy documentation](https://docs.privy.io)
+- [React setup](https://docs.privy.io/basics/react/setup)
+- [Configuring EVM networks](https://docs.privy.io/basics/react/advanced/configuring-evm-networks)
+- [Send a transaction](https://docs.privy.io/wallets/using-wallets/ethereum/send-a-transaction)
+- [Automatic wallet creation](https://docs.privy.io/basics/react/advanced/automatic-wallet-creation)
+- [Privy Dashboard](https://dashboard.privy.io)

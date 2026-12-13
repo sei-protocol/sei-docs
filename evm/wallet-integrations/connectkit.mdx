@@ -1,0 +1,288 @@
+---
+title: 'Connect wallets to your Sei dApp with ConnectKit'
+sidebarTitle: 'ConnectKit'
+description: 'Add the ConnectKit connect wallet modal to a Sei dApp with wagmi 2 and React 18. Show the address and SEI balance, and send a transaction on Sei Testnet.'
+keywords: ['connectkit', 'family', 'connect wallet', 'wallet connection', 'walletconnect', 'wagmi', 'react', 'sei testnet']
+---
+
+[ConnectKit](https://family.co/docs/connectkit) is a React library from Family that adds a connect wallet button and modal to your dApp. It runs on top of wagmi. The modal lists browser wallets, such as MetaMask, and mobile wallets that connect over WalletConnect.
+
+ConnectKit uses wagmi's chain definitions, which include Sei Mainnet (`sei`, chain ID `1329`) and Sei Testnet (`seiTestnet`, chain ID `1328`).
+
+In this guide, you build a React dApp that does the following:
+
+1. Opens the ConnectKit modal, where users choose a wallet.
+2. Shows the wallet's address, network, and SEI balance.
+3. Switches the wallet to Sei Testnet.
+4. Sends 0.01 SEI on Sei Testnet.
+
+<Warning>
+ConnectKit 1.9 supports React 17 or 18, and wagmi 2. The current Vite React template uses React 19, and `npm install wagmi` installs wagmi 3 by default. This guide pins React 18 and wagmi 2, so that npm can install ConnectKit.
+</Warning>
+
+<Note>
+This guide was checked with `connectkit` 1.9.2, wagmi 2.19.5, viem 2.58.10, and React 18.3.1.
+</Note>
+
+## Before you start
+
+You need:
+
+- Node.js 20.19 or later. The current Vite release requires Node.js 20.19+ or 22.12+.
+- A WalletConnect project ID. To create one, see [Get a project ID](/evm/wallet-integrations/walletconnect#get-a-project-id).
+- A wallet. Use a browser wallet such as MetaMask, or a mobile wallet that supports WalletConnect.
+- Testnet SEI to pay for gas. Get it from the [Sei faucet](/learn/faucet).
+
+## Create the project
+
+Create a React project with Vite. Then install React 18, ConnectKit, and its dependencies:
+
+```bash
+npm create vite@9 sei-connectkit-dapp -- --template react-ts --no-interactive
+cd sei-connectkit-dapp
+npm install react@18 react-dom@18 connectkit@1 wagmi@2 viem@2 @tanstack/react-query@5
+npm install --save-dev @types/react@18 @types/react-dom@18
+```
+
+The `--no-interactive` flag skips the Vite setup questions and uses the defaults. The first `npm install` replaces React 19 with React 18 and adds ConnectKit and its dependencies. The second installs the type definitions for React 18.
+
+| Package | What it does |
+| --- | --- |
+| `connectkit` | Provides the connect wallet button and modal |
+| `wagmi` | Provides React hooks for accounts, balances, and transactions |
+| `viem` | Provides Ethereum Virtual Machine (EVM) utilities, such as `parseEther` |
+| `@tanstack/react-query` | Caches the requests behind the wagmi hooks |
+| `react`, `react-dom` | React 18, which ConnectKit 1.9 supports |
+
+If you don't pin React 18, npm stops with an error that includes these lines:
+
+```text
+npm error ERESOLVE unable to resolve dependency tree
+npm error Found: react@19.3.1
+npm error Could not resolve dependency:
+npm error peer react@"17.x || 18.x" from connectkit@1.9.2
+```
+
+Don't use `--legacy-peer-deps` to get past the error. The flag skips the peer dependency check, so ConnectKit runs with versions that it doesn't support.
+
+Create a `.env.local` file in the project root. Add your WalletConnect project ID:
+
+```bash title=".env.local"
+VITE_WALLETCONNECT_PROJECT_ID=your-project-id
+```
+
+Vite exposes variables that start with `VITE_` to your dApp code.
+
+## Configure wagmi for Sei
+
+Create `src/config.ts`. This file creates the wagmi config with ConnectKit's defaults:
+
+```ts title="src/config.ts"
+import { getDefaultConfig } from 'connectkit';
+import { createConfig, http } from 'wagmi';
+import { sei, seiTestnet } from 'wagmi/chains';
+
+const walletConnectProjectId = import.meta.env.VITE_WALLETCONNECT_PROJECT_ID;
+if (!walletConnectProjectId) {
+  throw new Error('Set VITE_WALLETCONNECT_PROJECT_ID in .env.local');
+}
+
+export const config = createConfig(
+  getDefaultConfig({
+    chains: [sei, seiTestnet],
+    transports: {
+      [sei.id]: http('https://evm-rpc.sei-apis.com'),
+      [seiTestnet.id]: http('https://evm-rpc-testnet.sei-apis.com')
+    },
+    walletConnectProjectId,
+    appName: 'My Sei dApp',
+    appDescription: 'A Sei dApp that connects wallets with ConnectKit',
+    appUrl: window.location.origin,
+    appIcon: `${window.location.origin}/favicon.svg`,
+    enableAaveAccount: false
+  })
+);
+```
+
+How the configuration works:
+
+- `getDefaultConfig` adds ConnectKit's default connectors: MetaMask, Coinbase Wallet, and WalletConnect. Browser wallets that announce themselves with EIP-6963, the standard for discovering multiple wallets, also appear in the modal.
+- `chains` and `transports` set up Sei Mainnet and Sei Testnet with the public Sei remote procedure call (RPC) endpoints. To use a dedicated endpoint, replace the URLs. For a list of providers, see [RPC providers](/learn/rpc-providers).
+- `walletConnectProjectId` lets mobile wallets connect over WalletConnect.
+- WalletConnect wallets show `appName`, `appDescription`, `appUrl`, and `appIcon` when they ask the user to approve the connection. ConnectKit sends these values only when you set all four.
+- ConnectKit 1.9.2 adds an Aave Account option to the modal by default. `enableAaveAccount: false` removes it, so the modal lists only wallets.
+
+## Add the providers
+
+Replace the contents of `src/main.tsx`:
+
+```tsx title="src/main.tsx"
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ConnectKitProvider } from 'connectkit';
+import { WagmiProvider } from 'wagmi';
+import { seiTestnet } from 'wagmi/chains';
+import { config } from './config';
+import App from './App';
+
+const queryClient = new QueryClient();
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <WagmiProvider config={config}>
+      <QueryClientProvider client={queryClient}>
+        <ConnectKitProvider options={{ initialChainId: seiTestnet.id }}>
+          <App />
+        </ConnectKitProvider>
+      </QueryClientProvider>
+    </WagmiProvider>
+  </StrictMode>
+);
+```
+
+`ConnectKitProvider` goes inside `WagmiProvider` and `QueryClientProvider`. The `initialChainId` option asks the wallet to connect on Sei Testnet. Without it, ConnectKit requests the first chain in `chains`, which is Sei Mainnet.
+
+## Connect a wallet and send SEI
+
+Replace the contents of `src/App.tsx`:
+
+```tsx title="src/App.tsx"
+import { useState, type FormEvent } from 'react';
+import { ConnectKitButton } from 'connectkit';
+import { formatUnits, isAddress, parseEther } from 'viem';
+import { useAccount, useBalance, useSendTransaction, useSwitchChain, useWaitForTransactionReceipt } from 'wagmi';
+import { seiTestnet } from 'wagmi/chains';
+
+function AccountInfo() {
+  const { address, chain } = useAccount();
+  const { data: balance } = useBalance({ address });
+
+  return (
+    <section>
+      <p>Network: {chain?.name}</p>
+      <p>Address: {address}</p>
+      <p>Balance: {balance ? `${formatUnits(balance.value, balance.decimals)} ${balance.symbol}` : 'Loading...'}</p>
+    </section>
+  );
+}
+
+function SendSei() {
+  const { chainId } = useAccount();
+  const { switchChain } = useSwitchChain();
+  const [to, setTo] = useState('');
+  const { data: hash, error, isPending, sendTransaction } = useSendTransaction();
+  const receipt = useWaitForTransactionReceipt({ hash, chainId: seiTestnet.id });
+
+  if (chainId !== seiTestnet.id) {
+    return <button onClick={() => switchChain({ chainId: seiTestnet.id })}>Switch to Sei Testnet</button>;
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!isAddress(to)) return;
+    sendTransaction({ to, value: parseEther('0.01'), chainId: seiTestnet.id });
+  }
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <input placeholder="Recipient address (0x...)" value={to} onChange={(event) => setTo(event.target.value)} />
+      <button type="submit" disabled={!isAddress(to) || isPending}>
+        {isPending ? 'Confirm in your wallet...' : 'Send 0.01 SEI'}
+      </button>
+      {hash && (
+        <p>
+          Transaction:{' '}
+          <a href={`https://testnet.seiscan.io/tx/${hash}`} target="_blank" rel="noreferrer">
+            {hash}
+          </a>
+        </p>
+      )}
+      {receipt.isSuccess && <p>Status: {receipt.data.status}</p>}
+      {error && <p>Error: {error.message}</p>}
+    </form>
+  );
+}
+
+export default function App() {
+  const { isConnected } = useAccount();
+
+  return (
+    <main>
+      <h1>My Sei dApp</h1>
+      <ConnectKitButton />
+      {isConnected && (
+        <>
+          <AccountInfo />
+          <SendSei />
+        </>
+      )}
+    </main>
+  );
+}
+```
+
+How the code works:
+
+- `ConnectKitButton` opens the ConnectKit modal. After a wallet connects, the button shows the account.
+- `useAccount` returns the address and the network. viem names Sei Mainnet `Sei Network`, so the page shows that name on Sei Mainnet.
+- `useBalance` reads the SEI balance. In wagmi 2, the result also has a `formatted` field, but wagmi marks it as deprecated. The example converts `value` from wei to SEI with `formatUnits` instead.
+- `useSwitchChain` returns `switchChain`. If the wallet isn't on Sei Testnet, the dApp shows a button that calls it.
+- `useSendTransaction` sends 0.01 SEI. Because the call passes `chainId: seiTestnet.id`, the transaction fails if the wallet is on another network, instead of sending SEI on that network.
+- `useWaitForTransactionReceipt` waits for the receipt. Sei has [instant finality](/evm/evm-parity/finality), so a receipt with the status `success` means that the transfer is final.
+
+## Run the dApp
+
+Start the development server:
+
+```bash
+npm run dev
+```
+
+Open `http://localhost:5173`. Then follow these steps:
+
+1. Click **Connect Wallet**. To use a mobile wallet, click **Other Wallets** and scan the QR code with your wallet app. To use a browser wallet, click it in the list.
+2. Approve the connection in your wallet. If the wallet asks to switch to Sei Testnet, approve that request too.
+3. Enter a recipient address, and click **Send 0.01 SEI**.
+4. Confirm the transaction in your wallet.
+
+<Check>
+The page shows `Sei Testnet` as the network, your address, and your SEI balance. After you send, the transaction hash links to the transaction on [Seiscan](https://testnet.seiscan.io), and the status shows `success`.
+</Check>
+
+<Tip>
+ConnectKit labels the WalletConnect option **Other Wallets**. To rename it, set the `walletConnectName` option, for example `options={{ initialChainId: seiTestnet.id, walletConnectName: 'WalletConnect' }}`.
+</Tip>
+
+## Troubleshooting
+
+<AccordionGroup>
+<Accordion title="npm stops with an ERESOLVE error about React">
+Your project uses React 19, and ConnectKit 1.9 supports React 17 or 18. Install React 18 and its type definitions, as shown in [Create the project](#create-the-project):
+
+```bash
+npm install react@18 react-dom@18
+npm install --save-dev @types/react@18 @types/react-dom@18
+```
+</Accordion>
+<Accordion title="npm stops with an ERESOLVE error about wagmi">
+Your project already has wagmi 3, and ConnectKit 1.9 requires wagmi 2. npm names `peer wagmi@"2.x" from connectkit@1.9.2`. Install wagmi 2:
+
+```bash
+npm install wagmi@2
+```
+</Accordion>
+<Accordion title="The page is blank">
+Open the browser console. If it shows `Set VITE_WALLETCONNECT_PROJECT_ID in .env.local`, add your project ID to `.env.local`. Then restart `npm run dev`.
+</Accordion>
+</AccordionGroup>
+
+## Resources
+
+- [ConnectKit documentation](https://family.co/docs/connectkit)
+- [ConnectKit API reference](https://family.co/docs/connectkit/api-reference)
+- [ConnectKit chains](https://family.co/docs/connectkit/chains)
+- [ConnectKit on GitHub](https://github.com/family/connectkit)
+- [wagmi 2 documentation](https://2.x.wagmi.sh/react/getting-started)
+- [Connect WalletConnect wallets with Reown AppKit](/evm/wallet-integrations/walletconnect)
+- [Sei Global Wallet](/evm/sei-global-wallet)

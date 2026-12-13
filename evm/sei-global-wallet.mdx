@@ -47,7 +47,7 @@ Unlike traditional browser extension wallets, Sei Global Wallet is built directl
 ## Installation
 
 <Warning>
-Add the [required consumer overrides](https://github.com/sei-protocol/sei-js/tree/main/packages/sei-global-wallet#required-consumer-overrides) to your root manifest **before** you install. Dynamic Global Wallet Client pulls `axios` and `uuid` versions with known vulnerabilities. This package cannot push overrides into your app. The npm block pins `axios` to 1.18.0, `uuid` to 11.1.1, and `ws` to 8.21.0 under `viem`. The Bun block pins only `axios` and `uuid`. When Dynamic ships a release that fixes those pins, remove the overrides.
+Add the [required consumer overrides](https://github.com/sei-protocol/sei-js/tree/main/packages/sei-global-wallet#required-consumer-overrides) to your root manifest **before** you install. Dynamic's packages pin `axios`, `sharp`, `uuid`, and `zod` versions with known vulnerabilities. This package cannot push overrides into your app. The npm block pins `axios` to 1.20.0, `sharp` to 0.35.5, `uuid` to 11.1.1, `zod` to 4.6.7, and `ws` to 8.21.0 under `viem`. The Bun block pins `axios`, `sharp`, `uuid`, and `zod`. If your dApp also uses wagmi's WalletConnect connector, scope the `zod` override to the two Dynamic packages, as the README explains. When Dynamic ships a release that fixes those pins, remove the overrides.
 </Warning>
 
 Install the Sei Global Wallet package:
@@ -175,8 +175,11 @@ cd my-sei-dapp
 **Install dependencies:**
 
 ```bash
-npm install connectkit wagmi viem @tanstack/react-query @sei-js/sei-global-wallet
+npm install react@18 react-dom@18 connectkit@1 wagmi@2 viem@2 @tanstack/react-query@5 @sei-js/sei-global-wallet
+npm install --save-dev @types/react@18 @types/react-dom@18
 ```
+
+ConnectKit 1.9 supports React 17 or 18 and wagmi 2. The Vite template uses React 19, so the install pins React 18 and wagmi 2. For details, see [ConnectKit](/evm/wallet-integrations/connectkit).
 
 **Update `App.tsx`:**
 
@@ -409,13 +412,14 @@ cd my-sei-dapp
 ```bash
 npm install @dynamic-labs/sdk-react-core \
   @dynamic-labs/wagmi-connector @dynamic-labs/ethereum \
-  wagmi viem @tanstack/react-query @sei-js/sei-global-wallet
+  wagmi@2 viem @tanstack/react-query @sei-js/sei-global-wallet
 ```
+
+`@dynamic-labs/wagmi-connector` requires wagmi 2, and a plain `npm install wagmi` now installs wagmi 3.
 
 **Update `App.tsx`:**
 
 ```tsx
-import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createConfig, WagmiProvider, useAccount } from 'wagmi';
 import { http } from 'viem';
@@ -542,7 +546,7 @@ cd my-sei-dapp
 
 ```bash
 npm install @dynamic-labs/sdk-react-core \
-  @dynamic-labs/wagmi-connector wagmi viem \
+  @dynamic-labs/wagmi-connector wagmi@2 viem \
   @tanstack/react-query @sei-js/sei-global-wallet \
   @dynamic-labs/ethereum
 ```
@@ -553,6 +557,7 @@ npm install @dynamic-labs/sdk-react-core \
 'use client';
 
 import './globals.css';
+import { Suspense } from 'react';
 import { Inter } from 'next/font/google';
 import Providers from './lib/providers';
 const inter = Inter({ subsets: ['latin'] });
@@ -564,12 +569,16 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body className={inter.className}>
-        <Providers>{children}</Providers>
+        <Suspense>
+          <Providers>{children}</Providers>
+        </Suspense>
       </body>
     </html>
   );
 }
 ```
+
+Apps created with `create-next-app` 16.5 turn on `cacheComponents`. With it, `next build` fails when a Client Component reads the current time outside a `<Suspense>` boundary. `DynamicContextProvider` does that, so the layout wraps `Providers` in `<Suspense>`.
 
 **`lib/providers.tsx`:**
 
@@ -582,7 +591,7 @@ import { http } from 'viem';
 import { sei, seiTestnet } from 'viem/chains';
 
 // Dynamic imports
-import { DynamicContextProvider, DynamicWidget } from '@dynamic-labs/sdk-react-core';
+import { DynamicContextProvider } from '@dynamic-labs/sdk-react-core';
 import { DynamicWagmiConnector } from '@dynamic-labs/wagmi-connector';
 import { EthereumWalletConnectors } from '@dynamic-labs/ethereum';
 
@@ -659,7 +668,6 @@ export default function Providers({ children }: { children: React.ReactNode }) {
 'use client';
 
 import { DynamicWidget } from '@dynamic-labs/sdk-react-core';
-import { useAccount, useBalance } from 'wagmi';
 
 export default function Home() {
   return (
@@ -1041,7 +1049,7 @@ declare global {
 **Issue:** WalletConnect connection fails
 
 ```bash
-# Get a proper project ID from cloud.walletconnect.com
+# Get a proper project ID from dashboard.reown.com
 # Replace 'YOUR_WALLETCONNECT_PROJECT_ID' with your actual ID
 ```
 
@@ -1156,7 +1164,7 @@ Include this information:
 - [Dynamic Global Wallet documentation](https://www.dynamic.xyz/docs/react/global-wallets/overview)
 - [EIP-6963 standard](https://eips.ethereum.org/EIPS/eip-6963)
 - [RainbowKit documentation](https://www.rainbowkit.com/docs/introduction)
-- [ConnectKit documentation](https://docs.family.co/connectkit)
+- [ConnectKit documentation](https://family.co/docs/connectkit)
 - [Web3-React documentation](https://github.com/Uniswap/web3-react)
 - [wagmi documentation](https://wagmi.sh)
-- [WalletConnect Cloud](https://cloud.walletconnect.com)
+- [Reown dashboard (WalletConnect project IDs)](https://dashboard.reown.com)

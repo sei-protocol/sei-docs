@@ -1,0 +1,481 @@
+---
+title: "Build on Monaco's order book with the TypeScript SDK"
+sidebarTitle: 'Monaco'
+description: 'Read Monaco markets, deposit to its vault, place and cancel limit orders, and stream order book updates from a Sei dApp or bot with the TypeScript SDK.'
+keywords: ['monaco', 'clob', 'central limit order book', 'order book', 'dex', 'spot trading', 'perpetual futures', 'trading bot', 'market maker', 'websocket', 'typescript sdk', '@0xmonaco/core', 'vault', 'viem', 'sei']
+---
+
+[Monaco](https://www.0xmonaco.com/) is a central limit order book (CLOB) trading layer on Sei. It is built by Monaco Research and incubated by Sei Labs. This guide shows you how to use Monaco's TypeScript software development kit (SDK) from a Sei dApp or bot. You read markets and an order book, deposit into Monaco's vault, place and cancel a limit order on Sei Testnet, and stream order book updates.
+
+## Overview
+
+A central limit order book lists the open buy and sell orders for a market by price. Monaco fills orders at the best price first. At the same price, older orders fill first. Monaco runs spot markets and perpetual futures markets, and many dApps can share the same order book.
+
+You use Monaco with a Sei wallet:
+
+1. You sign in once with your wallet. The SDK then signs each API request for you.
+2. You deposit tokens into Monaco's vault contract on Sei. The deposit is an on-chain transaction, so it needs SEI for gas.
+3. You place and cancel orders through Monaco's API. Trading is gasless.
+4. You withdraw your available balance to your wallet with another on-chain transaction.
+
+Use Monaco when your dApp needs order book trading and you don't want to run a matching engine. It also fits bots and market makers that quote on a shared order book. Monaco offers REST, WebSocket, and gRPC APIs; TypeScript, React, and Rust SDKs; and a Model Context Protocol (MCP) server for AI agents. This guide uses the TypeScript SDK, [`@0xmonaco/core`](https://docs.0xmonaco.com/sdk/typescript/intro).
+
+## Access status
+
+<Warning>
+  As of December 8, 2026, Monaco on Sei Mainnet is invite-only. Wallets that traded on Monaco's public testnet got access when the invite-only mainnet opened in October 2026. Other wallets need an invite code, either from a wallet that already has access or from Monaco's Telegram community. For the current access status, check [Monaco on X](https://x.com/MonacoTrading) and the [Monaco website](https://www.0xmonaco.com/).
+</Warning>
+
+- On Sei Mainnet, a wallet without access can't sign in. The sign-in fails with `403` and the code `INVITE_CODE_REQUIRED`. [Move to Sei Mainnet](#move-to-sei-mainnet) shows how to pass an invite code.
+- Every authenticated call needs a Monaco client ID, which identifies your application. To request one, email team@0xmonaco.com. A client ID works on one network only, so you need one for Sei Testnet and another for Sei Mainnet.
+- Public market data needs no client ID, wallet, or invite code. This includes markets, order books, trades, and the public WebSocket channels.
+- Monaco's testnet can have downtime, and Monaco can reset testnet balances.
+
+## Network and contract reference
+
+| | Sei Testnet | Sei Mainnet |
+| --- | --- | --- |
+| EVM chain ID | `1328` (`0x530`) | `1329` (`0x531`) |
+| SDK `network` value | `"staging"` | `"mainnet"` |
+| viem chain | `seiTestnet` | `sei` |
+| Public Sei RPC | `https://evm-rpc-testnet.sei-apis.com` | `https://evm-rpc.sei-apis.com` |
+| Monaco REST API | `https://staging.apimonaco.xyz/api` | `https://apimonaco.xyz/api` |
+| Monaco WebSocket | `wss://ws-staging.apimonaco.xyz/ws` | `wss://ws.apimonaco.xyz/ws` |
+| Monaco gRPC | `staging.apimonaco.xyz:443` | `apimonaco.xyz:443` |
+| Monaco vault | [`0x00aA2506bfEE6776822e3321ab587A61cB83A4EB`](https://testnet.seiscan.io/address/0x00aA2506bfEE6776822e3321ab587A61cB83A4EB) | [`0x811B2453b1D841f5478afFFfe32cEc24f952A8A7`](https://seiscan.io/address/0x811B2453b1D841f5478afFFfe32cEc24f952A8A7) |
+| Web trading interface | [staging.trade.0xmonaco.com](https://staging.trade.0xmonaco.com) | [trade.0xmonaco.com](https://trade.0xmonaco.com) |
+
+One vault contract holds the deposits of every Monaco application on a network. `sdk.vault.deposit` tags each deposit with your client ID, so Monaco credits it to your application. If you call the vault contract directly, build that tag with `encodeDepositApplicationData` from `@0xmonaco/contracts`.
+
+<Note>
+  Monaco's docs don't list contract addresses. The vault addresses above are the ones Monaco's API reported on December 8, 2026. In code, read the address with `sdk.vault.getVaultAddress()` after you sign in instead of hard-coding it.
+</Note>
+
+## Order book concepts
+
+- **Limit order:** An order to buy or sell at your price or better. Limit orders are good-till-cancelled (`GTC`) by default. Any part of a `GTC` order that doesn't fill right away rests on the book until it fills, expires, or you cancel it. Immediate-or-cancel (`IOC`) and fill-or-kill (`FOK`) orders never rest on the book.
+- **Market order:** An order that fills right away against resting orders. Monaco fills it only inside a protective price band, 10% by default. A market order can fill in part, or Monaco can reject it when no liquidity sits inside the band.
+- **Maker and taker:** When another order fills against your resting order, you are the maker, because your order added liquidity. When your order fills against a resting order, you are the taker. Monaco's base fee schedule pays makers a rebate and charges takers a fee. A limit order priced across the spread fills as a taker. To reject it instead, set `postOnly: true`.
+- **Vault:** The contract on Sei that holds deposited tokens. Tokens in your wallet can't trade until you deposit them. A resting spot order locks part of your Monaco balance, and you can withdraw only the unlocked balance.
+- **Spot and margin accounts:** Monaco keeps your spot balance apart from your parent margin account. The margin account holds collateral for perpetual futures.
+- **Sub-accounts:** Extra margin accounts under the same wallet. Each sub-account has its own collateral and positions, and a loss in one never draws on another. You can give each bot or strategy its own sub-account. Separately, `sdk.subAccounts` lets a master account manage sub-account wallets and their spending limits.
+
+For details, see Monaco's [orders](https://docs.0xmonaco.com/trading-mechanics/spot), [fees](https://docs.0xmonaco.com/fees), and [accounts](https://docs.0xmonaco.com/accounts) pages.
+
+<Warning>
+  Perpetual futures trade on margin with leverage. Monaco can liquidate a leveraged position, and you can lose the collateral behind it. This guide trades spot on Sei Testnet only. Before you trade perpetual futures, read Monaco's [margin](https://docs.0xmonaco.com/trading-mechanics/perps) and [liquidation](https://docs.0xmonaco.com/trading-mechanics/liquidations) docs.
+</Warning>
+
+## Prerequisites
+
+- Node.js 22 or later. The SDK uses the WebSocket client that is built into Node.js.
+- For the read-only steps, nothing else.
+- For trading on Sei Testnet:
+  - A Monaco client ID for Sei Testnet.
+  - The private key of a wallet that holds only test funds.
+  - Test SEI from the [Sei faucet](/learn/faucet). It pays the gas for the approval and deposit transactions.
+  - At least 1 USDC on Sei Testnet from the [Circle faucet](https://faucet.circle.com). Monaco's own testnet faucet requires a captcha token from a browser widget, so this guide's scripts don't use it.
+
+## Install the SDK
+
+<Steps>
+  <Step title="Create a project and install the packages">
+    ```bash
+    mkdir monaco-sei && cd monaco-sei
+    npm init -y
+    npm install @0xmonaco/core @0xmonaco/types viem
+    npm install --save-dev typescript tsx @types/node
+    ```
+
+    `@0xmonaco/core` is the SDK. `@0xmonaco/types` holds its shared types and error codes, and viem is a peer dependency. On December 8, 2026, the latest SDK version was 1.1.28.
+  </Step>
+
+  <Step title="Add a TypeScript configuration">
+    ```json title="tsconfig.json"
+    {
+      "compilerOptions": {
+        "target": "ES2022",
+        "module": "ESNext",
+        "moduleResolution": "Bundler",
+        "strict": true,
+        "skipLibCheck": true,
+        "noEmit": true,
+        "types": ["node"]
+      }
+    }
+    ```
+
+    Keep `"moduleResolution": "Bundler"`. The SDK's type declarations use import paths without file extensions, which `NodeNext` resolution can't follow. Under `NodeNext`, every SDK type silently becomes `any`, and type checks stop catching mistakes. To type-check your scripts, run `npx tsc --noEmit`.
+  </Step>
+</Steps>
+
+<Note>
+  Save each script as an `.mts` file and run it with `npx tsx`. The scripts use top-level `await`, which needs an ES module, and `npm init -y` creates a CommonJS package. Plain `node` can't load the SDK; see [Troubleshooting](#troubleshooting).
+</Note>
+
+## Initialize the SDK
+
+Create the SDK with a `network`, a `seiRpcUrl`, and a viem wallet client on the matching chain:
+
+<Tabs>
+  <Tab title="Sei Testnet">
+    ```ts
+    import { MonacoSDK } from "@0xmonaco/core";
+    import { createWalletClient, http, type Hex } from "viem";
+    import { privateKeyToAccount } from "viem/accounts";
+    import { seiTestnet } from "viem/chains";
+
+    const walletClient = createWalletClient({
+      account: privateKeyToAccount(process.env.PRIVATE_KEY as Hex),
+      chain: seiTestnet,
+      transport: http("https://evm-rpc-testnet.sei-apis.com"),
+    });
+
+    const sdk = new MonacoSDK({
+      walletClient,
+      network: "staging",
+      seiRpcUrl: "https://evm-rpc-testnet.sei-apis.com",
+    });
+    ```
+  </Tab>
+
+  <Tab title="Sei Mainnet">
+    ```ts
+    import { MonacoSDK } from "@0xmonaco/core";
+    import { createWalletClient, http, type Hex } from "viem";
+    import { privateKeyToAccount } from "viem/accounts";
+    import { sei } from "viem/chains";
+
+    const walletClient = createWalletClient({
+      account: privateKeyToAccount(process.env.PRIVATE_KEY as Hex),
+      chain: sei,
+      transport: http("https://evm-rpc.sei-apis.com"),
+    });
+
+    const sdk = new MonacoSDK({
+      walletClient,
+      network: "mainnet",
+      seiRpcUrl: "https://evm-rpc.sei-apis.com",
+    });
+    ```
+  </Tab>
+</Tabs>
+
+- `network` selects the chain and Monaco's API and WebSocket endpoints. `"staging"` is Sei Testnet, and `"mainnet"` is Sei Mainnet.
+- `seiRpcUrl` is required. The SDK uses it for on-chain reads and to wait for transaction confirmations. The public endpoints work for testing. For production, use a [dedicated RPC provider](/learn/rpc-providers).
+- The wallet client's chain must match `network`. Otherwise, the constructor throws `InvalidConfigError`.
+- For public market data only, leave out `walletClient`.
+- Creating the SDK opens no connection. The WebSocket connects when you first subscribe.
+
+## Read markets and the order book
+
+This script lists the active spot markets on Sei Testnet and prints the top of the SEI/USDC order book. It needs no wallet, client ID, or session.
+
+```ts title="markets.mts"
+import { MonacoSDK } from "@0xmonaco/core";
+
+const sdk = new MonacoSDK({
+  network: "staging",
+  seiRpcUrl: "https://evm-rpc-testnet.sei-apis.com",
+});
+
+const { tradingPairs } = await sdk.market.getPaginatedTradingPairs({
+  marketType: "SPOT",
+  isActive: true,
+});
+for (const pair of tradingPairs) {
+  console.log(`${pair.symbol} ${pair.marketType} tick=${pair.tickSize} min=${pair.minOrderSize} id=${pair.id}`);
+}
+
+const pair = await sdk.market.getTradingPairBySymbol("SEI/USDC", "SPOT");
+if (!pair?.isActive) throw new Error("SEI/USDC spot market is not active on this network");
+
+const book = await sdk.orderbook.getOrderbook(pair.id, { depth: 3 });
+console.log(`\n${pair.symbol} best bid ${book.bestBid} / best ask ${book.bestAsk}`);
+for (const ask of [...book.asks].reverse()) console.log(`  ask ${ask.price} x ${ask.quantity}`);
+for (const bid of book.bids) console.log(`  bid ${bid.price} x ${bid.quantity}`);
+```
+
+Run it:
+
+```bash
+npx tsx markets.mts
+```
+
+Output from a run on December 8, 2026:
+
+```text
+BTC/USDC SPOT tick=0.010000 min=0.000100 id=893d2add-2f36-4ee7-b660-893d2add2f36
+ETH/USDC SPOT tick=0.010000 min=0.001000 id=cfde40e7-c94e-4ddc-8bb4-cfde40e7c94e
+SEI/USDC SPOT tick=0.000100 min=1 id=57644a75-888f-4bbb-bbb7-57644a75888f
+
+SEI/USDC best bid 0.0307 / best ask 0.0312
+  ask 0.0315 x 221
+  ask 0.0313 x 57
+  ask 0.0312 x 2
+  bid 0.0307 x 108
+  bid 0.0305 x 157
+  bid 0.0302 x 359
+```
+
+- Many symbols exist as both a spot market and a perpetual market. Pass `"SPOT"` or `"MARGIN"` to `getTradingPairBySymbol`, and check `isActive` on the result.
+- Other calls take the market's `id`, a UUID.
+- Prices and quantities are decimal strings. Compare them as numbers, not as strings.
+
+<Note>
+  To read Sei Mainnet, set `network: "mainnet"` and use the Sei Mainnet RPC. On December 8, 2026, every active market on Sei Mainnet was a perpetual futures market. Look up those pairs with `"MARGIN"`, and pass `tradingMode: "MARGIN"` to `getOrderbook`.
+</Note>
+
+## Trade on Sei Testnet
+
+The `trade.mts` script signs in, deposits 1 USDC into the vault, places a limit order that rests below the market, and cancels it. Build the script in three parts, then run it.
+
+<Steps>
+  <Step title="Set your credentials">
+    ```bash
+    export PRIVATE_KEY=0xYourTestnetPrivateKey
+    export MONACO_CLIENT_ID=your-testnet-client-id
+    ```
+
+    <Warning>Use a key that holds only test funds, and keep it out of source control.</Warning>
+  </Step>
+
+  <Step title="Sign in">
+    ```ts title="trade.mts"
+    import { MonacoSDK } from "@0xmonaco/core";
+    import { createWalletClient, http, parseUnits, type Hex } from "viem";
+    import { privateKeyToAccount } from "viem/accounts";
+    import { seiTestnet } from "viem/chains";
+
+    const walletClient = createWalletClient({
+      account: privateKeyToAccount(process.env.PRIVATE_KEY as Hex),
+      chain: seiTestnet,
+      transport: http("https://evm-rpc-testnet.sei-apis.com"),
+    });
+
+    const sdk = new MonacoSDK({
+      walletClient,
+      network: "staging",
+      seiRpcUrl: "https://evm-rpc-testnet.sei-apis.com",
+    });
+
+    const auth = await sdk.login(process.env.MONACO_CLIENT_ID!);
+    console.log(`Signed in as ${auth.user.address}`);
+    ```
+
+    `sdk.login` creates an ed25519 session key and asks your wallet to sign one challenge that authorizes it. After that, the SDK signs every API request with the session key, so you never handle API keys or tokens. The returned `AuthState` includes `sessionPrivateKey`. If you store it to restore the session later, protect it like any other credential.
+  </Step>
+
+  <Step title="Deposit USDC into the vault">
+    Add this code to `trade.mts`:
+
+    ```ts title="trade.mts"
+    const pair = await sdk.market.getTradingPairBySymbol("SEI/USDC", "SPOT");
+    if (!pair?.isActive) throw new Error("SEI/USDC spot market is not active on this network");
+
+    const amount = parseUnits("1", pair.quoteDecimals);
+    if (await sdk.vault.needsApproval(pair.quoteAssetId, amount)) {
+      await sdk.vault.approve(pair.quoteAssetId, amount);
+    }
+    const before = await sdk.profile.getUserBalanceByAssetId(pair.quoteAssetId);
+    const expected = BigInt(before.availableBalanceRaw) + amount;
+
+    const deposit = await sdk.vault.deposit(pair.quoteAssetId, amount);
+    console.log(`Deposit ${deposit.status}: ${deposit.hash}`);
+
+    for (let attempt = 1; ; attempt++) {
+      const balance = await sdk.profile.getUserBalanceByAssetId(pair.quoteAssetId);
+      if (BigInt(balance.availableBalanceRaw) >= expected) {
+        console.log(`Available on Monaco: ${balance.availableBalance} ${balance.symbol}`);
+        break;
+      }
+      if (attempt === 30) throw new Error("Deposit not credited after 30 seconds");
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    }
+    ```
+
+    Vault methods take Monaco asset IDs, not token addresses. Read them from the trading pair: here, `quoteAssetId` is USDC. `approve` and `deposit` send on-chain transactions and wait for confirmation by default. Monaco then credits the deposit to your available balance. To detect the credit, the script reads that balance before the deposit and waits until it grows by `amount`. A balance you already had on Monaco doesn't end the wait early.
+  </Step>
+
+  <Step title="Place and cancel a limit order">
+    Add this code to `trade.mts`:
+
+    ```ts title="trade.mts"
+    const book = await sdk.orderbook.getOrderbook(pair.id, { depth: 1 });
+    if (!book.bestBid) throw new Error("The book has no bids to price against");
+
+    const tick = Number(pair.tickSize);
+    const decimals = pair.tickSize.replace(/0+$/, "").split(".")[1]?.length ?? 0;
+    const price = (Math.floor((Number(book.bestBid) * 0.8) / tick) * tick).toFixed(decimals);
+
+    const order = await sdk.trading.placeLimitOrder(pair.id, "BUY", pair.minOrderSize, price, {
+      postOnly: true,
+    });
+    if (order.status !== "SUCCESS") throw new Error(`Order rejected: ${order.message}`);
+    console.log(`Placed ${order.orderId}: BUY ${pair.minOrderSize} ${pair.baseToken} at ${price}`);
+
+    const cancel = await sdk.trading.cancelOrder(order.orderId);
+    if (cancel.status !== "SUCCESS") throw new Error(`Cancel failed for ${order.orderId}: ${cancel.message ?? cancel.status}`);
+    console.log(`Cancelled ${cancel.orderId}`);
+
+    await sdk.logout();
+    ```
+
+    The price is 20% under the best bid, rounded down to the market's tick size, so the order rests on the book. With `postOnly: true`, Monaco rejects the order instead of filling it if the price would cross the spread. The quantity is the market's minimum order size, 1 SEI. If the cancel fails, the order stays on the book. The script then throws with the order ID, so you can retry `sdk.trading.cancelOrder` with it. `sdk.logout()` revokes the session.
+  </Step>
+
+  <Step title="Run the script">
+    ```bash
+    npx tsx trade.mts
+    ```
+
+    The script prints your address, the deposit transaction hash, your available USDC on Monaco, the order ID, and the cancel result. To inspect the deposit transaction, search for its hash on [Seiscan](https://testnet.seiscan.io).
+  </Step>
+</Steps>
+
+<Tip>
+  To move funds back to your wallet, call `sdk.vault.withdraw(assetId, amount)`. See Monaco's [deposit and withdrawal guide](https://docs.0xmonaco.com/developers/vault). For a bot, consider a [delegated agent](https://docs.0xmonaco.com/developers/delegated-agents): a separate signer wallet that trades for your account but can't withdraw.
+</Tip>
+
+## Stream order book updates
+
+Order book updates arrive over Monaco's WebSocket. The order book channel is public, so this script doesn't sign in. It prints the first snapshot, then each change to the best bid or ask, for 15 seconds.
+
+```ts title="stream.mts"
+import { MonacoSDK } from "@0xmonaco/core";
+
+const sdk = new MonacoSDK({
+  network: "staging",
+  seiRpcUrl: "https://evm-rpc-testnet.sei-apis.com",
+  ws: { onError: ({ code, message }) => console.error(`WebSocket error ${code}: ${message}`) },
+});
+
+const pair = await sdk.market.getTradingPairBySymbol("SEI/USDC", "SPOT");
+if (!pair?.isActive) throw new Error("SEI/USDC spot market is not active on this network");
+
+let updates = 0;
+let lastTop = "";
+
+const unsubscribe = sdk.ws.orderbook(
+  pair.id,
+  "SPOT",
+  Number(pair.tickSize),
+  "BASE",
+  (event) => {
+    updates++;
+    const top = `bid ${event.bestBid} / ask ${event.bestAsk}`;
+    if (top !== lastTop) console.log(`update bookSeq=${event.bookSeq} ${top}`);
+    lastTop = top;
+  },
+  ([snapshot]) => {
+    lastTop = `bid ${snapshot?.bestBid} / ask ${snapshot?.bestAsk}`;
+    console.log(`snapshot bookSeq=${snapshot?.bookSeq} ${lastTop}`);
+  },
+);
+
+setTimeout(() => {
+  unsubscribe();
+  sdk.ws.disconnect();
+  console.log(`${updates} updates in 15 seconds`);
+}, 15_000);
+```
+
+Run it:
+
+```bash
+npx tsx stream.mts
+```
+
+Output from a run on December 8, 2026:
+
+```text
+snapshot bookSeq=2462944057 bid 0.0307 / ask 0.0313
+update bookSeq=2462944108 bid 0.0309 / ask 0.0311
+update bookSeq=2462944906 bid 0.0309 / ask 0.0313
+70 updates in 15 seconds
+```
+
+- `sdk.ws.orderbook` takes the market ID, the trading mode, a price grouping (`magnitude`), the quantity unit, an event handler, and an optional snapshot handler.
+- A grouping equal to the tick size keeps each price level separate. The channel sends up to 20 levels per side. `"BASE"` quotes quantities in the base token, SEI.
+- Each event restates the whole book, so replace your copy with the latest event. Ignore an event whose `bookSeq` is not higher than the last one you applied.
+- For the exact book with up to 1,000 levels per side, use `sdk.ws.depth`. For the best bid and ask only, use `sdk.ws.bbo`.
+- After you sign in, you can also stream your own orders and balances with `sdk.ws.userOrders` and `sdk.ws.balances`.
+
+For every channel, see Monaco's [WebSocket guide](https://docs.0xmonaco.com/sdk/typescript/websockets).
+
+## Move to Sei Mainnet
+
+1. Use the **Sei Mainnet** tab from [Initialize the SDK](#initialize-the-sdk).
+2. Use your Sei Mainnet client ID.
+3. If your wallet has no access to Monaco on Sei Mainnet yet, sign in with an invite code.
+4. Fund your account through the vault with USDC on Sei Mainnet. Monaco has no faucet on Sei Mainnet.
+5. Look up perpetual futures (`MARGIN`) markets. On December 8, 2026, Sei Mainnet had no active spot markets.
+
+This sign-in code continues from the **Sei Mainnet** tab. It passes the invite code from `MONACO_INVITE_CODE` when you set one:
+
+```ts
+import { APIError } from "@0xmonaco/core";
+import { INVITE_ERROR_CODES } from "@0xmonaco/types";
+
+const inviteCode = process.env.MONACO_INVITE_CODE;
+try {
+  await sdk.login(process.env.MONACO_CLIENT_ID!, inviteCode ? { inviteCode } : undefined);
+} catch (error) {
+  if (error instanceof APIError && error.serverCode === INVITE_ERROR_CODES.INVITE_CODE_REQUIRED) {
+    throw new Error("This wallet has no Monaco Mainnet access yet. Set MONACO_INVITE_CODE and run again.");
+  }
+  throw error;
+}
+```
+
+An invite code is exactly 10 case-sensitive letters or digits, and each code works once. After a wallet redeems a code, it keeps its access and signs in without one. A wrong or used code fails with `INVITE_CODE_INVALID`. Repeated failures start a cooldown, which returns `429`. For the full flow, see Monaco's [invite code guide](https://docs.0xmonaco.com/developers/invite-codes).
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="ERR_UNSUPPORTED_DIR_IMPORT when you run a script with node">
+    The SDK's ES module build uses import paths that Node.js can't resolve on its own. Run your scripts with `npx tsx`, or bundle them first.
+  </Accordion>
+
+  <Accordion title="Top-level await is currently not supported with the cjs output format">
+    `tsx` compiled a `.ts` file as CommonJS, because `npm init -y` creates a CommonJS package. Rename the file to `.mts`.
+  </Accordion>
+
+  <Accordion title="Type checks pass even with obvious mistakes">
+    With `"moduleResolution": "NodeNext"`, TypeScript can't follow the SDK's internal imports, so it types every SDK value as `any`. Use the `tsconfig.json` from [Install the SDK](#install-the-sdk).
+  </Accordion>
+
+  <Accordion title="InvalidConfigError: Wallet client chain mismatch">
+    The wallet client's chain doesn't match `network`. Use `seiTestnet` with `"staging"`, and `sei` with `"mainnet"`.
+  </Accordion>
+
+  <Accordion title="The market lookup returns undefined or an inactive market">
+    The same symbol can exist as a spot market and a perpetual market, and inactive markets stay listed. Pass the market type to `getTradingPairBySymbol`, and check `isActive`. For example, on Sei Mainnet, `"SEI/USDC"` with `"SPOT"` returns an inactive market.
+  </Accordion>
+
+  <Accordion title="Sign-in fails with 404">
+    Monaco doesn't recognize the client ID on this network. A client ID works on one network only, so check that the ID matches `network`.
+  </Accordion>
+
+  <Accordion title="Sign-in fails with 403 and INVITE_CODE_REQUIRED">
+    The wallet has no access to Monaco on Sei Mainnet. Pass an invite code, as shown in [Move to Sei Mainnet](#move-to-sei-mainnet).
+  </Accordion>
+
+  <Accordion title="The order fails with POST_ONLY_WOULD_CROSS">
+    A post-only buy at or above the best ask would fill as a taker, so Monaco rejects it. Lower the price, or read the book again right before you place the order.
+  </Accordion>
+</AccordionGroup>
+
+## Resources
+
+- [Monaco documentation](https://docs.0xmonaco.com)
+- [TypeScript SDK reference](https://docs.0xmonaco.com/sdk/typescript/intro)
+- [Monaco testnet guide](https://docs.0xmonaco.com/testnet)
+- [WebSocket API reference](https://docs.0xmonaco.com/reference/websockets)
+- [Rate limits](https://docs.0xmonaco.com/developers/rate-limits)
+- [React SDK](https://docs.0xmonaco.com/sdk/react/intro) for dApp frontends
+- [MCP server](https://docs.0xmonaco.com/sdk/mcp-server) for AI agents
+- [`@0xmonaco/core` on npm](https://www.npmjs.com/package/@0xmonaco/core)
+- [Monaco announcement on the Sei blog](https://blog.sei.io/announcements/monaco-the-wall-street-grade-trading-layer/)
+- [viem wallet clients](https://viem.sh/docs/clients/wallet)
+- [USDC on Sei](/evm/usdc-on-sei)

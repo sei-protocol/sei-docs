@@ -1,0 +1,400 @@
+---
+title: 'Bridge and swap to and from Sei with LI.FI'
+sidebarTitle: 'LI.FI'
+description: 'Bridge and swap tokens into and out of Sei Mainnet with the LI.FI SDK, the LI.FI Widget, or the LI.FI REST API, with verified addresses and real responses.'
+keywords: ['lifi', 'li.fi', 'jumper', 'bridge', 'bridge aggregator', 'cross-chain swap', 'sdk', 'widget', 'usdc', 'sei evm']
+---
+
+[LI.FI](https://li.fi) is a routing service for cross-chain transfers. It compares bridges and decentralized exchanges (DEXs), picks a route, and returns a transaction for your user to sign. One integration lets your dApp accept deposits from other chains into Sei and send withdrawals out of Sei. A single route can also swap and bridge in one transaction.
+
+Use LI.FI when you want to:
+
+- Let users fund your dApp on Sei from another Ethereum Virtual Machine (EVM) chain, such as Arbitrum or Base.
+- Let users withdraw from Sei to another chain, including a swap on the way. For example, they can send SEI on Sei and receive USDC on Base.
+- Use one API instead of a separate integration for each bridge.
+
+[Jumper](https://jumper.xyz) is LI.FI's own app for end users. If your users only need to move funds and you don't need an embedded UI, you can send them there.
+
+## Choose an integration
+
+LI.FI offers a software development kit (SDK) for TypeScript, a React widget, and a REST API.
+
+| Option | Package or endpoint | Use it when |
+| --- | --- | --- |
+| [SDK](#use-the-sdk) | `@lifi/sdk` and `@lifi/sdk-provider-ethereum` | You build your own UI or run a backend script in TypeScript. |
+| [Widget](#embed-the-widget) | `@lifi/widget` and `@lifi/widget-provider-ethereum` | You want a ready-made React UI. |
+| [REST API](#call-the-api-directly) | `https://li.quest/v1` | You use another language, or you sign transactions yourself. |
+
+## Sei reference
+
+LI.FI lists Sei Mainnet in its live chain list (`GET https://li.quest/v1/chains?chainTypes=EVM`). The LI.FI contract addresses below come from that list. The USDC address matches LI.FI's token list for Sei. Each address has deployed code on Sei Mainnet (checked with `eth_getCode`).
+
+| Item | Value |
+| --- | --- |
+| Network | Sei Mainnet, EVM chain ID `1329` (`0x531`) |
+| LI.FI chain key | `sei` (`ChainId.SEI` in the SDK) |
+| Native SEI in LI.FI requests | `0x0000000000000000000000000000000000000000` |
+| USDC (native, issued by Circle) | [`0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392`](https://seiscan.io/address/0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392) |
+| LI.FI Diamond (router and token approval spender) | [`0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE`](https://seiscan.io/address/0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE) |
+| Permit2 | [`0x000000000022D473030F116dDEE9F6B43aC78BA3`](https://seiscan.io/address/0x000000000022D473030F116dDEE9F6B43aC78BA3) |
+| LI.FI Permit2 proxy | [`0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c`](https://seiscan.io/address/0x8eEd5E28216C0Bc6F817df40Ae6CA11C2294CC1c) |
+| RPC URL | `https://evm-rpc.sei-apis.com` |
+| Explorer | [Seiscan](https://seiscan.io) |
+
+<Note>LI.FI supports Sei Mainnet only. Sei Testnet (EVM chain ID `1328`) isn't in LI.FI's chain list, so test with small amounts on Sei Mainnet.</Note>
+
+## Prerequisites
+
+- Node.js 20 or later.
+- A wallet that holds the token you send, plus native gas on the source chain: ETH on Arbitrum or Base, or SEI on Sei.
+- For transfers out of Sei, an address that is linked on Sei. See [No quotes when you bridge out of Sei](#no-quotes-when-you-bridge-out-of-sei).
+
+## Use the SDK
+
+These steps use LI.FI SDK v4. In v4, you create a client with `createClient` and pass it to every action. EVM support lives in its own package, `@lifi/sdk-provider-ethereum`.
+
+<Steps>
+  <Step title="Set up a project">
+    ```bash
+    mkdir lifi-sei && cd lifi-sei
+    npm init -y
+    npm install @lifi/sdk @lifi/sdk-provider-ethereum viem
+    npm install --save-dev tsx
+    ```
+
+    Quotes only need `@lifi/sdk`. To execute a route, you also need `@lifi/sdk-provider-ethereum`, which signs with a viem wallet client.
+  </Step>
+  <Step title="Get a quote into Sei">
+    This script asks LI.FI how to move 10 USDC from Arbitrum to native USDC on Sei. It doesn't sign or send anything.
+
+    ```typescript title="quote.mts"
+    import { ChainId, createClient, getQuote } from '@lifi/sdk';
+    import { formatUnits } from 'viem';
+
+    const client = createClient({ integrator: 'your-dapp-name' });
+
+    const quote = await getQuote(client, {
+      fromChain: ChainId.ARB,
+      fromToken: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', // USDC on Arbitrum
+      fromAmount: '10000000', // 10 USDC (6 decimals)
+      fromAddress: process.env.WALLET_ADDRESS as string,
+      toChain: ChainId.SEI,
+      toToken: '0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392' // USDC on Sei
+    });
+
+    const { toToken } = quote.action;
+    console.log('Tool:', quote.toolDetails.name);
+    console.log('Minimum received:', formatUnits(BigInt(quote.estimate.toAmountMin), toToken.decimals), toToken.symbol);
+    console.log('Approve spender:', quote.estimate.approvalAddress);
+    console.log('Estimated time:', quote.estimate.executionDuration, 'seconds');
+    ```
+
+    The `integrator` string identifies your dApp to LI.FI. It can contain letters, numbers, hyphens, underscores, and dots, up to 23 characters.
+
+    Run the script with your wallet address. The script uses top-level `await`, so keep the `.mts` extension:
+
+    ```bash
+    export WALLET_ADDRESS=0xYourAddress
+    npx tsx quote.mts
+    ```
+
+    **You are done when you see:**
+
+    ```text
+    Tool: Polymer (Standard)
+    Minimum received: 9.975 USDC
+    Approve spender: 0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE
+    Estimated time: 1080 seconds
+    ```
+
+    The tool and the amounts can differ on each request. The approval spender is the LI.FI Diamond.
+  </Step>
+  <Step title="Execute the route">
+    This script requests the same quote and executes it from a private key account.
+
+    ```typescript title="bridge.mts"
+    import { ChainId, convertQuoteToRoute, createClient, executeRoute, getQuote } from '@lifi/sdk';
+    import { EthereumProvider } from '@lifi/sdk-provider-ethereum';
+    import { createWalletClient, http, type Chain } from 'viem';
+    import { privateKeyToAccount } from 'viem/accounts';
+    import { arbitrum, base, sei } from 'viem/chains';
+
+    const account = privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`);
+
+    const request = {
+      fromChain: ChainId.ARB,
+      fromToken: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', // USDC on Arbitrum
+      fromAmount: '10000000', // 10 USDC (6 decimals)
+      fromAddress: account.address,
+      toChain: ChainId.SEI,
+      toToken: '0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392' // USDC on Sei
+    };
+
+    const chains: Chain[] = [arbitrum, base, sei];
+    const walletClientFor = (chainId: number) => {
+      const chain = chains.find((c) => c.id === chainId);
+      if (!chain) throw new Error(`Add chain ${chainId} to the chains list`);
+      return createWalletClient({ account, chain, transport: http() });
+    };
+
+    const client = createClient({
+      integrator: 'your-dapp-name',
+      providers: [
+        EthereumProvider({
+          getWalletClient: async () => walletClientFor(request.fromChain),
+          switchChain: async (chainId) => walletClientFor(chainId)
+        })
+      ]
+    });
+
+    const quote = await getQuote(client, request);
+    console.log('Tool:', quote.toolDetails.name);
+
+    const printed = new Set<string>();
+    const executed = await executeRoute(client, convertQuoteToRoute(quote), {
+      updateRouteHook(route) {
+        for (const action of route.steps.flatMap((step) => step.execution?.actions ?? [])) {
+          const key = `${action.type}:${action.status}:${action.txHash}`;
+          if (!action.txHash || printed.has(key)) continue;
+          printed.add(key);
+          // LI.FI links Sei transactions to the retired Seitrace explorer.
+          const link = action.chainId === sei.id ? `https://seiscan.io/tx/${action.txHash}` : action.txLink;
+          console.log(`${action.type} ${action.status}: ${link}`);
+        }
+      }
+    });
+
+    console.log('Final status:', executed.steps.at(-1)?.execution?.status);
+    ```
+
+    How the script works:
+
+    - `getWalletClient` returns the viem wallet client that the SDK starts with. This example returns one on the chain where the route starts.
+    - If a step runs on another chain, the SDK calls `switchChain` with that chain ID. For a private key account, return a new wallet client on that chain.
+    - `convertQuoteToRoute` turns the quote into a route. `executeRoute` then checks balances, sets the token allowance, sends the transaction, and polls LI.FI until the transfer completes.
+    - `updateRouteHook` runs on every update. The script prints each transaction once, with an explorer link.
+
+    Run it with the key of a funded account:
+
+    ```bash
+    export PRIVATE_KEY=0xYourPrivateKey
+    npx tsx bridge.mts
+    ```
+
+    When the transfer completes, the script prints `Final status: DONE`. If the account can't cover the amount and the gas, the SDK stops before it signs anything. The error ends with `No funds have been sent.`
+
+    <Warning>Anyone who has the private key controls the account. Keep it in an environment variable or a secret manager, and never commit it.</Warning>
+  </Step>
+</Steps>
+
+### Bridge out of Sei
+
+To withdraw from Sei, change only the `request` object in `bridge.mts`. This request sends 100 SEI from Sei and delivers USDC on Base:
+
+```typescript title="bridge.mts"
+const request = {
+  fromChain: ChainId.SEI,
+  fromToken: '0x0000000000000000000000000000000000000000', // native SEI
+  fromAmount: '100000000000000000000', // 100 SEI (18 decimals)
+  fromAddress: account.address,
+  toChain: ChainId.BAS,
+  toToken: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' // USDC on Base
+};
+```
+
+`getWalletClient` now returns a wallet client on Sei, because the route starts there. For this request, LI.FI returned a route that swaps SEI for USDC on Sei and then bridges the USDC to Base. Your user signs one transaction, on Sei. LI.FI can pick a different route on each request.
+
+<Warning>The sender must be linked on Sei. Otherwise, LI.FI returns no quotes for routes that start on Sei. See [No quotes when you bridge out of Sei](#no-quotes-when-you-bridge-out-of-sei).</Warning>
+
+### Check a transfer
+
+`executeRoute` tracks the transfer for you. To check a transfer from somewhere else, such as a backend job, call `getStatus` with the hash of the source transaction:
+
+```typescript title="status.mts"
+import { createClient, getStatus } from '@lifi/sdk';
+
+const client = createClient({ integrator: 'your-dapp-name' });
+
+const status = await getStatus(client, {
+  txHash: '0x3437c213458df71669e426bd86c45194c36d8e7bb7b74c1b107644bf72cf8fb4',
+  fromChain: 1329
+});
+
+console.log(status.status, status.substatus);
+```
+
+For this completed transfer from Sei to Base, `npx tsx status.mts` prints `DONE COMPLETED`.
+
+## Embed the widget
+
+The LI.FI Widget is a React component with a built-in wallet connection, route list, and transfer progress view. Widget v4 needs React 19 or later and `@tanstack/react-query` 5.90.0 or later.
+
+<Steps>
+  <Step title="Install the packages">
+    In your React app, install the widget and its EVM provider:
+
+    ```bash
+    npm install @lifi/widget @lifi/widget-provider-ethereum wagmi @wagmi/core @tanstack/react-query
+    ```
+
+    `@lifi/widget-provider-ethereum` connects EVM wallets. It uses wagmi 3 and `@wagmi/core` 3.
+  </Step>
+  <Step title="Add the widget">
+    Create a component that opens with USDC on Sei as the destination:
+
+    ```tsx title="SeiBridgeWidget.tsx"
+    import { LiFiWidget, type WidgetConfig } from '@lifi/widget';
+    import { EthereumProvider } from '@lifi/widget-provider-ethereum';
+
+    const widgetConfig: Partial<WidgetConfig> = {
+      providers: [EthereumProvider()],
+      toChain: 1329, // Sei Mainnet
+      toToken: '0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392', // USDC on Sei
+      // LI.FI's chain data still links Sei transactions to the retired Seitrace explorer.
+      explorerUrls: { 1329: ['https://seiscan.io'] }
+    };
+
+    export function SeiBridgeWidget() {
+      return <LiFiWidget integrator="your-dapp-name" config={widgetConfig} />;
+    }
+    ```
+
+    Render `<SeiBridgeWidget />` anywhere in your app. The widget opens with **USDC** on **Sei** in the **To** field. Your users pick the source chain and token, connect a wallet, and confirm.
+  </Step>
+</Steps>
+
+Configuration notes:
+
+- `toChain` and `toToken` only preselect the destination. To allow Sei as the only destination, add `chains: { to: { allow: [1329] } }` to the config.
+- `explorerUrls` sends the explorer links for Sei transactions and addresses to Seiscan.
+- The widget doesn't need a LI.FI API key. Don't put an API key in browser code.
+
+For themes, fees, and wallet options, see [Configure Widget](https://docs.li.fi/widget/configure-widget).
+
+## Call the API directly
+
+The SDK and the widget call the LI.FI REST API at `https://li.quest/v1`. You can call it from any language and sign the returned transaction with any Ethereum library.
+
+### Get a quote
+
+`GET /v1/quote` returns the best route and a transaction that is ready to sign:
+
+```bash
+curl -s "https://li.quest/v1/quote?fromChain=42161&toChain=1329&fromToken=0xaf88d065e77c8cC2239327C5EDb3A432268e5831&toToken=0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392&fromAmount=10000000&fromAddress=$WALLET_ADDRESS"
+```
+
+This is a real response from December 8, 2026, for an example address. It is trimmed to the fields that you use most:
+
+```json
+{
+  "type": "lifi",
+  "tool": "polymerStandard",
+  "toolDetails": { "key": "polymerStandard", "name": "Polymer (Standard)" },
+  "action": {
+    "fromChainId": 42161,
+    "toChainId": 1329,
+    "fromToken": { "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", "chainId": 42161, "symbol": "USDC", "decimals": 6 },
+    "toToken": { "address": "0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392", "chainId": 1329, "symbol": "USDC", "decimals": 6 },
+    "fromAmount": "10000000",
+    "slippage": 0.001,
+    "fromAddress": "0x552008c0f6870c2f77e5cC1d2eb9bdff03e30Ea0",
+    "toAddress": "0x552008c0f6870c2f77e5cC1d2eb9bdff03e30Ea0"
+  },
+  "estimate": {
+    "approvalAddress": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+    "toAmount": "9975000",
+    "toAmountMin": "9975000",
+    "executionDuration": 1080,
+    "feeCosts": [{ "name": "LIFI Fixed Fee", "amount": "25000", "included": true }]
+  },
+  "includedSteps": [
+    { "type": "protocol", "tool": "feeCollection" },
+    { "type": "cross", "tool": "polymerStandard" }
+  ],
+  "transactionRequest": {
+    "to": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+    "chainId": 42161,
+    "value": "0x0",
+    "data": "0x17917a4e...",
+    "gasLimit": "0x2bf204"
+  }
+}
+```
+
+To execute a quote without the SDK:
+
+1. If `fromToken` is an ERC-20 token, approve `estimate.approvalAddress` to spend `fromAmount`.
+2. Send `transactionRequest` from `fromAddress` on the chain in `transactionRequest.chainId`.
+
+Amounts are in the smallest unit of each token. `toAmountMin` is the least that the recipient gets after slippage. `estimate.feeCosts` lists the fees. In this response, the fee of `25000` (0.025 USDC) has `included: true`, and `toAmount` is 0.025 USDC lower than `fromAmount`.
+
+### Check the transfer status
+
+`GET /v1/status` takes the hash of the source transaction:
+
+```bash
+curl -s "https://li.quest/v1/status?txHash=0x3437c213458df71669e426bd86c45194c36d8e7bb7b74c1b107644bf72cf8fb4&fromChain=1329"
+```
+
+This trimmed response is for a completed transfer of native USDC from Sei to Base:
+
+```json
+{
+  "status": "DONE",
+  "substatus": "COMPLETED",
+  "substatusMessage": "The transfer is complete.",
+  "tool": "polymerStandard",
+  "sending": {
+    "txHash": "0x3437c213458df71669e426bd86c45194c36d8e7bb7b74c1b107644bf72cf8fb4",
+    "txLink": "https://seitrace.com/tx/0x3437c213458df71669e426bd86c45194c36d8e7bb7b74c1b107644bf72cf8fb4",
+    "chainId": 1329,
+    "amount": "5001089839",
+    "token": { "address": "0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392", "symbol": "USDC", "decimals": 6 }
+  },
+  "receiving": {
+    "txHash": "0xf81530edb2ff89a6ae4df432a410970d43ed27fb7dec28476aa3aaef92166f47",
+    "txLink": "https://basescan.org/tx/0xf81530edb2ff89a6ae4df432a410970d43ed27fb7dec28476aa3aaef92166f47",
+    "chainId": 8453,
+    "amount": "5001089839",
+    "token": { "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "symbol": "USDC", "decimals": 6 }
+  },
+  "lifiExplorerLink": "https://scan.li.fi/tx/0x3437c213458df71669e426bd86c45194c36d8e7bb7b74c1b107644bf72cf8fb4"
+}
+```
+
+Poll the endpoint until `status` is `DONE` or `FAILED`. While a transfer is in flight, `status` is `PENDING`. When `status` is `DONE`, check `substatus`: `COMPLETED` means the recipient got the requested token. For the other values, see [Status tracking](https://docs.li.fi/introduction/user-flows-and-examples/status-tracking).
+
+<Note>Without an API key, LI.FI applies low rate limits, especially to `/quote`. For a production backend, request a key and send it in the `x-lifi-api-key` header. In the SDK, pass it as `apiKey` to `createClient`. See [Rate limits](https://docs.li.fi/api-reference/rate-limits).</Note>
+
+## Troubleshooting
+
+### No quotes when you bridge out of Sei
+
+If the request starts on Sei, LI.FI returns `No available quotes for the requested transfer` (HTTP 404, code `1002`) for an address that isn't linked on Sei. The routes in `errors.filteredOut` give this reason: `The source or destination wallet is not linked to the original SEI address`. In the SDK, the same details are in the `responseBody` of the error.
+
+To fix this, link the address. Any transaction that the address sends on Sei links it. For other methods, and to check whether an address is linked, see [Account linking](/learn/accounts).
+
+Routes into Sei still work for an unlinked recipient, but LI.FI filters out some of them.
+
+### Explorer links point to seitrace.com
+
+LI.FI's chain data still lists Seitrace, which is retired. The SDK's `txLink` values and the status API's `txLink` fields for Sei use `https://seitrace.com`. Build links from the transaction hash instead, such as `https://seiscan.io/tx/<hash>`. In the widget, set `explorerUrls`, as in the [widget example](#embed-the-widget).
+
+### Code from older LI.FI examples doesn't compile
+
+Code written for SDK v3 doesn't compile with v4. In v4, `createConfig` is gone. You create a client with `createClient` and pass it as the first argument to `getQuote`, `executeRoute`, `getStatus`, and the other actions. EVM execution moved to `@lifi/sdk-provider-ethereum`, and its `switchChain` option replaces the v3 `switchChainHook` execution option.
+
+### The exchange rate changes during execution
+
+If the output amount changes while the route runs, `executeRoute` throws an error unless you accept the new amount. To ask your users, pass `acceptExchangeRateUpdateHook` in the execution options and return `true` to continue. See [Execute routes](https://docs.li.fi/sdk/execute-routes).
+
+## Resources
+
+- [LI.FI SDK overview](https://docs.li.fi/sdk/overview)
+- [Configure SDK providers](https://docs.li.fi/sdk/configure-sdk-providers)
+- [Install the LI.FI Widget](https://docs.li.fi/widget/install-widget)
+- [Get a quote (API reference)](https://docs.li.fi/api-reference/get-a-quote-for-a-token-transfer)
+- [Check the status of a transfer (API reference)](https://docs.li.fi/api-reference/check-the-status-of-a-cross-chain-transfer)
+- [USDC on Sei](/evm/usdc-on-sei)
+- [Account linking](/learn/accounts)
+- [Skip Go](/evm/bridging/skip-go), for WETH and USDT0 routes over Stargate and LayerZero

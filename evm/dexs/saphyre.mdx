@@ -1,0 +1,338 @@
+---
+title: 'Saphyre: quote and swap on Sei with viem'
+sidebarTitle: 'Saphyre'
+description: 'Read swap quotes from Saphyre pools on Sei Mainnet and swap through its contracts with viem. Lists contract addresses for Sei Mainnet and Sei Testnet.'
+keywords: ['saphyre', 'dragonswap', 'dex', 'amm', 'swap', 'quote', 'concentrated liquidity', 'viem', 'sei evm']
+---
+
+Saphyre (formerly DragonSwap) is a decentralized exchange (DEX) on Sei. You swap tokens against pools of liquidity that automated market maker (AMM) contracts manage. Saphyre has two kinds of pools:
+
+- **DEX V1** pools are constant-product pairs. Their contracts follow the [Uniswap V2](https://docs.uniswap.org/contracts/v2/overview) interface.
+- **DEX V2** pools hold concentrated liquidity. Each pool has a fee tier, and liquidity providers choose the price range for their funds. These contracts follow the [Uniswap V3](https://docs.uniswap.org/contracts/v3/overview) interface.
+
+Saphyre also runs a request for quote (RFQ) protocol. In RFQ trading, solvers quote a fixed price, and you sign the trade before it settles on-chain. This page covers the AMM pools. For RFQ, see Saphyre's [RFQ quickstart](https://docs.saphyre.xyz/docs/frontend/getting-started).
+
+## Choose a contract
+
+| Task | Contract |
+| --- | --- |
+| Quote or swap along a path of DEX V1 pairs | `DragonswapRouter` |
+| Quote a swap in one DEX V2 pool | `QuoterV2` |
+| Swap along a path of DEX V1 pairs and DEX V2 pools | `SwapRouter02` |
+| Split one swap across the pools that Saphyre's routing API picks | `DragonswapSplitRouter` |
+
+The contracts keep their original names, such as `DragonswapRouter`. To compare routes across several Sei DEXs, use an aggregator such as [Symphony](/evm/dexs/symphony).
+
+## Contract addresses
+
+### Sei Mainnet
+
+| Contract | Address | Role |
+| --- | --- | --- |
+| `DragonswapRouter` | [`0xa4cF2F53D1195aDDdE9e4D3aCa54f556895712f2`](https://seiscan.io/address/0xa4cF2F53D1195aDDdE9e4D3aCa54f556895712f2) | DEX V1 router for quotes, swaps, and liquidity |
+| `DragonswapFactory` | [`0x71f6b49ae1558357bBb5A6074f1143c46cBcA03d`](https://seiscan.io/address/0x71f6b49ae1558357bBb5A6074f1143c46cBcA03d) | Creates and finds DEX V1 pairs |
+| `SwapRouter02` | [`0x11DA6463D6Cb5a03411Dbf5ab6f6bc3997Ac7428`](https://seiscan.io/address/0x11DA6463D6Cb5a03411Dbf5ab6f6bc3997Ac7428) | Swaps through DEX V1 pairs and DEX V2 pools |
+| `DragonswapV2Factory` | [`0x179D9a5592Bc77050796F7be28058c51cA575df4`](https://seiscan.io/address/0x179D9a5592Bc77050796F7be28058c51cA575df4) | Creates and finds DEX V2 pools |
+| `QuoterV2` | [`0x38F759cf0Af1D0dcAEd723a3967A3B658738eDe9`](https://seiscan.io/address/0x38F759cf0Af1D0dcAEd723a3967A3B658738eDe9) | Quotes DEX V2 swaps without executing them |
+| `NonfungiblePositionManager` | [`0xa7FDcBe645d6b2B98639EbacbC347e2B575f6F70`](https://seiscan.io/address/0xa7FDcBe645d6b2B98639EbacbC347e2B575f6F70) | Holds DEX V2 liquidity positions as non-fungible tokens (NFTs) |
+| `DragonswapSplitRouter` | [`0xCaCbF14f07AF3Be93C6fc8bF0a43f9279F792199`](https://seiscan.io/address/0xCaCbF14f07AF3Be93C6fc8bF0a43f9279F792199) | Quotes and executes routes from the routing API |
+| `WSEI` | [`0xE30feDd158A2e3b13e9badaeABaFc5516e95e8C7`](https://seiscan.io/address/0xE30feDd158A2e3b13e9badaeABaFc5516e95e8C7) | Wrapped SEI, the ERC-20 token that pools hold in place of SEI |
+
+Saphyre's [DEX V1](https://docs.saphyre.xyz/docs/contracts/dex-v1) and [DEX V2](https://docs.saphyre.xyz/docs/contracts/dex-v2) pages list every contract with its ABI.
+
+### Sei Testnet
+
+Only DEX V1 contracts are documented for Sei Testnet.
+
+| Contract | Address | Role |
+| --- | --- | --- |
+| `DragonswapRouter` | [`0x527b42CA5e11370259EcaE68561C14dA415477C8`](https://testnet.seiscan.io/address/0x527b42CA5e11370259EcaE68561C14dA415477C8) | DEX V1 router for quotes, swaps, and liquidity |
+| `DragonswapFactory` | [`0xeE6Ad607238f8d2C63767245d78520F06c303D31`](https://testnet.seiscan.io/address/0xeE6Ad607238f8d2C63767245d78520F06c303D31) | Creates and finds DEX V1 pairs |
+| `WSEI` | [`0xF8EB55EC97B59d91fe9E91A1d61147e0d2A7b6F7`](https://testnet.seiscan.io/address/0xF8EB55EC97B59d91fe9E91A1d61147e0d2A7b6F7) | Wrapped SEI on Sei Testnet |
+
+<Note>Saphyre's current documentation lists Sei Mainnet contracts only. The Sei Testnet addresses come from Saphyre's [earlier documentation](https://docs.dragonswap.app/dragonswap/faq/contract-addresses/dragonswapv1). On Sei Testnet, the router's `factory()` and `WSEI()` functions return the factory and WSEI addresses above. Sei Testnet has its own WSEI address, which differs from the Sei Mainnet one.</Note>
+
+## Prerequisites
+
+- Node.js 18 or later.
+- For the quotes, nothing else. Quotes are read-only calls, so they need no account and no SEI.
+- For the swap, a Sei Testnet account that holds SEI from the [Sei faucet](/learn/faucet) and USDC from the [Circle faucet](https://faucet.circle.com). [USDC on Sei](/evm/usdc-on-sei) lists the USDC address for each network.
+
+## Install
+
+```bash
+npm install viem
+```
+
+The examples use top-level `await`. Save each one as a `.mts` file, such as `quote.mts`, and run it with `npx tsx quote.mts`. In a new npm project, `tsx` compiles a plain `.ts` file as CommonJS, where top-level `await` does not work.
+
+## Read a quote on Sei Mainnet
+
+### Quote a pair and a pool
+
+This script quotes a swap of 1 WSEI for USDC twice. The first quote uses the DEX V1 pair. The second quote uses the DEX V2 pool with the 0.3% fee tier.
+
+- `getAmountsOut` on `DragonswapRouter` is a `view` function, so `readContract` calls it.
+- The `QuoterV2` functions are not `view` functions. `simulateContract` calls them with `eth_call`, so no transaction is sent.
+
+```ts quote.mts
+import { createPublicClient, http, parseAbi, parseEther, formatUnits } from 'viem';
+import { sei } from 'viem/chains';
+
+const client = createPublicClient({ chain: sei, transport: http() });
+
+const WSEI = '0xE30feDd158A2e3b13e9badaeABaFc5516e95e8C7';
+const USDC = '0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392';
+const V1_ROUTER = '0xa4cF2F53D1195aDDdE9e4D3aCa54f556895712f2';
+const QUOTER_V2 = '0x38F759cf0Af1D0dcAEd723a3967A3B658738eDe9';
+
+const v1RouterAbi = parseAbi([
+  'function getAmountsOut(uint256 amountIn, address[] path) view returns (uint256[] amounts)',
+]);
+const quoterV2Abi = parseAbi([
+  'struct QuoteExactInputSingleParams { address tokenIn; address tokenOut; uint256 amountIn; uint24 fee; uint160 sqrtPriceLimitX96; }',
+  'function quoteExactInputSingle(QuoteExactInputSingleParams params) returns (uint256 amountOut, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)',
+]);
+
+const amountIn = parseEther('1');
+
+const amounts = await client.readContract({
+  address: V1_ROUTER,
+  abi: v1RouterAbi,
+  functionName: 'getAmountsOut',
+  args: [amountIn, [WSEI, USDC]],
+});
+console.log(`DEX V1 pair:      1 WSEI -> ${formatUnits(amounts[1], 6)} USDC`);
+
+const { result } = await client.simulateContract({
+  address: QUOTER_V2,
+  abi: quoterV2Abi,
+  functionName: 'quoteExactInputSingle',
+  args: [{ tokenIn: WSEI, tokenOut: USDC, amountIn, fee: 3000, sqrtPriceLimitX96: 0n }],
+});
+console.log(`DEX V2 0.3% pool: 1 WSEI -> ${formatUnits(result[0], 6)} USDC`);
+```
+
+Run `npx tsx quote.mts`. Your output has the same shape, but the amounts change with every swap in the pools:
+
+```text
+DEX V1 pair:      1 WSEI -> 0.030688 USDC
+DEX V2 0.3% pool: 1 WSEI -> 0.030818 USDC
+```
+
+`fee: 3000` selects the 0.3% fee tier. DEX V2 also has fee tiers of 0.01% (`100`), 0.05% (`500`), and 1% (`10000`). Each fee tier is a separate pool.
+
+### Split a swap across pools
+
+Saphyre's routing API finds a route across DEX V1 pairs and DEX V2 pools. The route can split the input across several paths. You then quote the route on-chain with `DragonswapSplitRouter`.
+
+```ts route-quote.mts
+import { createPublicClient, http, parseAbi, parseEther, formatUnits, type Address } from 'viem';
+import { sei } from 'viem/chains';
+
+const client = createPublicClient({ chain: sei, transport: http() });
+
+const WSEI = '0xE30feDd158A2e3b13e9badaeABaFc5516e95e8C7';
+const USDC = '0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392';
+const SPLIT_ROUTER = '0xCaCbF14f07AF3Be93C6fc8bF0a43f9279F792199';
+
+type Hop = {
+  poolType: number;
+  pool: Address;
+  inputToken: Address;
+  outputToken: Address;
+  feePips: number;
+  inputPercentage: number;
+  outputPercentage: number;
+};
+type QuoteResponse =
+  | { status: 'success'; dex: { route: Hop[]; linearSubroutes: { percentage: number; swaps: Hop[] }[] } }
+  | { status: 'error'; message: unknown };
+
+const splitRouterAbi = parseAbi([
+  'struct SwapParams { uint8 poolType; address pool; address inputToken; address outputToken; uint24 feePips; uint8 inputPercentage; uint8 outputPercentage; }',
+  'struct ExactInputParams { uint256 inputAmount; uint256 minOutputAmount; uint256 deadline; bool unwrap; SwapParams[] route; }',
+  'function quoteExactInput(ExactInputParams params) returns (uint256 inputAmount, uint256 outputAmount, uint256 impactPips)',
+]);
+
+const amountIn = parseEther('1');
+
+const params = new URLSearchParams({
+  amount: amountIn.toString(),
+  tokenInAddress: WSEI,
+  tokenOutAddress: USDC,
+  type: 'exactIn',
+});
+const response = await fetch(`https://sei-api.dragonswap.app/api/v4/quote?${params}`);
+const quote = (await response.json()) as QuoteResponse;
+if (quote.status !== 'success') throw new Error(`No route: ${JSON.stringify(quote.message)}`);
+
+const { result } = await client.simulateContract({
+  address: SPLIT_ROUTER,
+  abi: splitRouterAbi,
+  functionName: 'quoteExactInput',
+  args: [{ inputAmount: amountIn, minOutputAmount: 0n, deadline: 0n, unwrap: false, route: quote.dex.route }],
+});
+const [, outputAmount, impactPips] = result;
+
+for (const path of quote.dex.linearSubroutes) {
+  const pools = path.swaps.map((hop) => `${hop.poolType === 0 ? 'V1' : 'V2'} ${hop.pool}`);
+  console.log(`${path.percentage}% through ${pools.join(' -> ')}`);
+}
+console.log(`1 WSEI -> ${formatUnits(outputAmount, 6)} USDC, price impact ${Number(impactPips) / 10_000}%`);
+```
+
+Run `npx tsx route-quote.mts`. The route and the amounts change as liquidity moves:
+
+```text
+100% through V2 0xcca2352200a63eb0Aaba2D40BA69b1d32174F285
+1 WSEI -> 0.030818 USDC, price impact 0.0032%
+```
+
+The script prints one line for each path. When the API splits the swap, you see one line for each share, such as `70% through V1 0xa97B…` and `30% through V2 0xcca2…`. Three fields matter here:
+
+- `poolType` is `0` for a DEX V1 pair and `1` for a DEX V2 pool.
+- `impactPips` is the price impact in millionths. The script divides it by 10,000 to print a percentage.
+- `dex.route` goes to the contract unchanged. Its percentage fields tell the contract how to split the input.
+
+To execute a route, call `exactInput` on `DragonswapSplitRouter` with the same parameters. Set a real `minOutputAmount` and `deadline`, and approve the router to spend your input token first. Saphyre's [quote reference](https://docs.saphyre.xyz/docs/contracts/dex-api/quote) describes every field.
+
+## Swap on Sei Testnet
+
+This example swaps 0.1 USDC for SEI through `DragonswapRouter` on Sei Testnet. It sends up to two transactions: an approval, if the router needs one, and the swap.
+
+<Warning>Use a throwaway key that holds only testnet funds. Never commit a private key or paste it into your code.</Warning>
+
+<Steps>
+  <Step title="Fund a test account">
+    Get SEI for gas from the [Sei faucet](/learn/faucet). Get Sei Testnet USDC from the [Circle faucet](https://faucet.circle.com).
+  </Step>
+
+  <Step title="Set your private key">
+    Put the account's private key in the `PRIVATE_KEY` environment variable:
+
+    ```bash
+    export PRIVATE_KEY=0xYourPrivateKey
+    ```
+  </Step>
+
+  <Step title="Run the swap">
+    Save this script as `swap.mts`, then run `npx tsx swap.mts`:
+
+    ```ts swap.mts
+    import { createPublicClient, createWalletClient, http, parseAbi, parseUnits, formatEther, erc20Abi } from 'viem';
+    import { privateKeyToAccount } from 'viem/accounts';
+    import { seiTestnet } from 'viem/chains';
+
+    const account = privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`);
+    const publicClient = createPublicClient({ chain: seiTestnet, transport: http() });
+    const walletClient = createWalletClient({ account, chain: seiTestnet, transport: http() });
+
+    const V1_ROUTER = '0x527b42CA5e11370259EcaE68561C14dA415477C8';
+    const WSEI = '0xF8EB55EC97B59d91fe9E91A1d61147e0d2A7b6F7';
+    const USDC = '0x4fCF1784B31630811181f670Aea7A7bEF803eaED';
+
+    const routerAbi = parseAbi([
+      'function getAmountsOut(uint256 amountIn, address[] path) view returns (uint256[] amounts)',
+      'function swapExactTokensForSEI(uint256 amountIn, uint256 amountOutMin, address[] path, address to, uint256 deadline) returns (uint256[] amounts)',
+    ]);
+
+    const amountIn = parseUnits('0.1', 6);
+    const path = [USDC, WSEI] as const;
+
+    const allowance = await publicClient.readContract({
+      address: USDC,
+      abi: erc20Abi,
+      functionName: 'allowance',
+      args: [account.address, V1_ROUTER],
+    });
+    if (allowance < amountIn) {
+      const approveHash = await walletClient.writeContract({
+        address: USDC,
+        abi: erc20Abi,
+        functionName: 'approve',
+        args: [V1_ROUTER, amountIn],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: approveHash });
+    }
+
+    const [, quotedOut] = await publicClient.readContract({
+      address: V1_ROUTER,
+      abi: routerAbi,
+      functionName: 'getAmountsOut',
+      args: [amountIn, path],
+    });
+    const amountOutMin = (quotedOut * 99n) / 100n;
+    const deadline = BigInt(Math.floor(Date.now() / 1000) + 600);
+
+    const { request } = await publicClient.simulateContract({
+      account,
+      address: V1_ROUTER,
+      abi: routerAbi,
+      functionName: 'swapExactTokensForSEI',
+      args: [amountIn, amountOutMin, path, account.address, deadline],
+    });
+    const hash = await walletClient.writeContract(request);
+    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    console.log(`Swap ${receipt.status}. Minimum accepted: ${formatEther(amountOutMin)} SEI`);
+    console.log(`https://testnet.seiscan.io/tx/${hash}`);
+    ```
+  </Step>
+</Steps>
+
+The script works in four steps:
+
+1. It reads the router's USDC allowance. If the allowance is below 0.1 USDC, it approves exactly 0.1 USDC and waits for the receipt.
+2. It quotes the swap with `getAmountsOut`. It sets `amountOutMin` to 1% below the quote, so the swap reverts if the price moves further than that.
+3. It sets a deadline 10 minutes ahead. The router rejects the swap after that time.
+4. It simulates `swapExactTokensForSEI`, then sends it. The router unwraps the WSEI output and sends native SEI to your address.
+
+**You are done when you see:**
+
+```text
+Swap success. Minimum accepted: <amount> SEI
+https://testnet.seiscan.io/tx/<transaction hash>
+```
+
+<Note>To swap on Sei Mainnet, use the `sei` chain from `viem/chains` and the Sei Mainnet addresses of `DragonswapRouter`, `WSEI`, and USDC. A swap on Sei Mainnet spends real tokens.</Note>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="A call to WETH() or WETH9() reverts">
+    Saphyre renamed the Uniswap functions that refer to ETH. Call `WSEI()` instead of `WETH()` or `WETH9()`. On `SwapRouter02`, call `factoryV1()` instead of `factoryV2()`. Swap and liquidity functions use `SEI` in their names, such as `swapExactSEIForTokens` and `addLiquiditySEI`. ABIs from Uniswap packages therefore fail against these contracts. Use the ABIs from Saphyre's contract pages instead.
+  </Accordion>
+  <Accordion title="QuoterV2 reverts">
+    The call reverts without a reason when no pool exists for that token pair and fee tier. It reverts with `Unexpected error` when the pool exists but holds no liquidity. To find the pool, call `getPool(tokenA, tokenB, fee)` on `DragonswapV2Factory`, or try another fee tier.
+  </Accordion>
+  <Accordion title="getAmountsOut reverts without a reason">
+    A hop in the path has no DEX V1 pair. Call `getPair(tokenA, tokenB)` on `DragonswapFactory`. It returns the zero address when no pair exists.
+  </Accordion>
+  <Accordion title="The swap reverts">
+    The revert reason tells you the cause:
+
+    - `DragonswapRouter: INSUFFICIENT_OUTPUT_AMOUNT`: the output would be below `amountOutMin`. Quote again, or accept more slippage.
+    - `DragonswapRouter: EXPIRED`: the deadline passed before the transaction ran.
+    - `TransferHelper::transferFrom: transferFrom failed`: the router's allowance or your token balance is too low.
+    - `DragonswapRouter: INVALID_PATH`: the path for `swapExactTokensForSEI` must end with the WSEI address of the same network.
+
+    `DragonswapSplitRouter` uses custom errors instead, such as `MinOutputAmountNotReached` and `DeadlineCrossed`.
+  </Accordion>
+  <Accordion title="The routing API returns an error">
+    - HTTP 400 with `Not an address`: an address mixes upper and lower case with an invalid checksum. Use the checksummed form or the all-lowercase form.
+    - HTTP 500: no route exists between the two tokens, or `amount` is `0` or not an integer.
+    - The request fails in a browser: the API allows cross-origin requests only from allowlisted sites. Call it from your server or a script instead.
+  </Accordion>
+  <Accordion title="A router or pool address isn't Saphyre's">
+    Sei also hosts the official Uniswap V3 deployment, which uses Oku as its frontend. Its contracts have other addresses, such as the factory `0x75FC67473A91335B5b8F8821277262a13B38c9b3` and the position manager `0x8B3c541c30f9b29560f56B9E44b59718916B69EF`. Its pools are separate from Saphyre's. To check a router or a position manager, call its `factory()` function and compare the result with the factories in the tables above.
+  </Accordion>
+</AccordionGroup>
+
+## Resources
+
+- [Saphyre documentation](https://docs.saphyre.xyz/docs)
+- [Quote reference](https://docs.saphyre.xyz/docs/contracts/dex-api/quote), which covers the routing API and `DragonswapSplitRouter`
+- [DEX V1](https://docs.saphyre.xyz/docs/contracts/dex-v1) and [DEX V2](https://docs.saphyre.xyz/docs/contracts/dex-v2) contract pages, with ABIs
+- [Uniswap V2](https://docs.uniswap.org/contracts/v2/overview) and [Uniswap V3](https://docs.uniswap.org/contracts/v3/overview) documentation, for the interfaces that the contracts follow
+- [Symphony](/evm/dexs/symphony), an aggregator that routes swaps across Sei DEXs
+- [Ecosystem contracts](/evm/ecosystem-contracts), for the addresses of other protocols on Sei

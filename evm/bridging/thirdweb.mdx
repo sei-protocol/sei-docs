@@ -1,52 +1,228 @@
 ---
-title: 'Enable Onramps, Swapping & Bridging on Any EVM Chain'
-sidebarTitle: 'Thirdweb'
-description: 'Comprehensive guide on enabling onramps, swapping & bridging on Any EVM Chain on Sei. Learn key concepts, commands, and best practices.'
-keywords: ['thirdweb', 'onramps', 'swapping', 'bridging', 'cross-chain', 'payments', 'sei']
+title: 'Fund wallets on Sei with thirdweb Payments'
+sidebarTitle: 'thirdweb'
+description: "Add thirdweb's BuyWidget to a React dApp so users can buy SEI or USDC on Sei Mainnet with a card or with crypto from another chain."
+keywords: ['thirdweb', 'on-ramp', 'BuyWidget', 'BridgeWidget', 'fiat', 'bridge', 'swap', 'USDC', 'sei']
 ---
-thirdweb [Payments](https://thirdweb.com/payments?utm_source=sei&utm_medium=documentation&utm_campaign=chain_docs) is a Web3 payment solution that helps you monetize any app or game.
+[thirdweb Payments](https://thirdweb.com/payments?utm_source=sei&utm_medium=documentation&utm_campaign=chain_docs) lets users buy tokens inside your dApp. Its `BuyWidget` React component lets a user buy one token on one chain. Users can pay with a card through an on-ramp: a service that sells crypto for fiat money, such as US dollars. Users can also pay with crypto that they hold on another chain. thirdweb then finds the swap and bridge route to Sei.
 
-With Payments, your users can onramp, bridge, and swap on any EVM chain, with any EVM token or with fiat. Automatic cross-chain routing makes this possible.
+This guide shows you how to add `BuyWidget` to a React dApp. Your users can then fund a wallet on Sei Mainnet with SEI or [native USDC](/evm/usdc-on-sei).
 
-Payments is easy to implement, and its fee-sharing mechanism lets you earn from day one.
+<Note>
+thirdweb deprecated `PayEmbed`. If your dApp uses `PayEmbed` in `fund_wallet` mode, replace it with `BuyWidget`. For the other modes, see the [`PayEmbed` reference](https://portal.thirdweb.com/references/typescript/v5/PayEmbed).
+</Note>
 
-## Payments features
+## How a purchase works
 
-- Let users pay for assets in any EVM token on any EVM chain
-- Automatic cross-chain routing of transactions
-- Earn from day one with the fee-sharing mechanism
-- Access a ready-made UI component for easy implementation
+1. The user enters an amount and clicks **Buy**. If no wallet is connected, the widget asks the user to connect one.
+2. The user chooses to pay with a card or with crypto from the wallet.
+3. For a card payment, the widget opens the on-ramp provider's checkout in a new tab. The user pays there.
+4. thirdweb routes the funds to Sei Mainnet. When the route needs a swap or a bridge transfer, the user's wallet signs that transaction.
+5. The tokens arrive in the connected wallet.
 
-[Learn more in the full thirdweb Payments documentation](https://portal.thirdweb.com/payments?utm_source=sei&utm_medium=documentation&utm_campaign=chain_docs)
+On-ramp providers deliver only a few tokens directly. The [Bridge FAQ](https://portal.thirdweb.com/bridge/faq) lists them, and no token on Sei is among them. A card purchase of SEI or USDC on Sei Mainnet therefore adds a swap or bridge step after the payment. The user needs a connected wallet to sign that step.
 
-## Get started
+## On-ramp providers
 
-[How to get started with Payments](https://portal.thirdweb.com/payments?utm_source=sei&utm_medium=documentation&utm_campaign=chain_docs)
+thirdweb routes card payments through these [on-ramp providers](https://portal.thirdweb.com/bridge/onramp-providers):
 
-## See Payments in action
+- Coinbase
+- Stripe
+- Transak
 
-This code example shows how Payments works:
+Each provider sets its own card fees and supported regions. A provider can ask the user to verify their identity before the first purchase. This check is called Know Your Customer (KYC).
 
-```jsx
+thirdweb charges a protocol fee on crypto payments and swaps. You can add your own fee on swaps in your thirdweb project, under **Bridge** > **Configuration**. The [Bridge FAQ](https://portal.thirdweb.com/bridge/faq) lists the current fees, purchase limits, and supported countries.
+
+## Prerequisites
+
+- Node.js 22.12 or later, or Node.js 20.19 or a later 20.x release
+- A thirdweb account
+- A wallet and a small amount of money to test a purchase
+
+## Create a client ID
+
+A client ID identifies your dApp to thirdweb's services. Unlike a secret key, a client ID is meant for frontend code.
+
+<Steps>
+<Step title="Create a project">
+Log in to the [thirdweb dashboard](https://thirdweb.com/team) and open your team's projects page. Click **Add New** > **Create Project**, and name the project.
+</Step>
+<Step title="Allow your domains">
+Under **Allowed Domains**, add `localhost:5173` for local development. Add your production domain before you deploy.
+</Step>
+<Step title="Copy the client ID">
+Copy the client ID from the project settings. thirdweb also shows you a secret key. This guide doesn't use it. Store it somewhere safe, and never put it in frontend code.
+</Step>
+</Steps>
+
+## Build the dApp
+
+<Steps>
+<Step title="Create a React project">
+Create a React and TypeScript project with Vite, then install the thirdweb SDK:
+
+```bash
+npm create vite@latest sei-onramp -- --template react-ts --no-interactive
+cd sei-onramp
+npm install
+npm install thirdweb
+```
+
+The `--no-interactive` flag skips the setup prompts and uses the default options.
+</Step>
+<Step title="Add your client ID">
+Create a `.env.local` file in the project root:
+
+```env title=".env.local"
+VITE_THIRDWEB_CLIENT_ID=your_client_id
+```
+
+Vite exposes variables that start with `VITE_` to your frontend code. The template's `.gitignore` keeps `.env.local` out of Git.
+</Step>
+<Step title="Create the thirdweb client">
+Create `src/client.ts`:
+
+```ts title="src/client.ts"
 import { createThirdwebClient } from 'thirdweb';
-import { PayEmbed } from 'thirdweb/react';
 
-import { createWallet } from 'thirdweb/wallets';
-import { sei } from 'thirdweb/chains';
-
-const client = createThirdwebClient({
-  clientId: '....'
+export const client = createThirdwebClient({
+  clientId: import.meta.env.VITE_THIRDWEB_CLIENT_ID
 });
+```
+</Step>
+<Step title="Add the thirdweb provider">
+Replace the contents of `src/main.tsx`:
 
-function Example() {
+```tsx title="src/main.tsx"
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { ThirdwebProvider } from 'thirdweb/react';
+import App from './App';
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <ThirdwebProvider>
+      <App />
+    </ThirdwebProvider>
+  </StrictMode>
+);
+```
+
+`ThirdwebProvider` sets up the React Query client that thirdweb's components use.
+</Step>
+<Step title="Add the widget">
+Replace the contents of `src/App.tsx`. Pick the token that your users buy:
+
+<Tabs>
+<Tab title="USDC">
+```tsx title="src/App.tsx"
+import { defineChain } from 'thirdweb/chains';
+import { BuyWidget } from 'thirdweb/react';
+import { client } from './client';
+
+const seiMainnet = defineChain(1329);
+
+// Native USDC on Sei Mainnet
+const USDC_ADDRESS = '0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392';
+
+export default function App() {
   return (
-    <PayEmbed
+    <BuyWidget
       client={client}
-      payOptions={{
-        mode: 'fund_wallet',
-        prefillBuy: {
-          chain: sei,
-          amount: '0.01'
+      chain={seiMainnet}
+      tokenAddress={USDC_ADDRESS}
+      amount="10"
+      title="Add USDC on Sei"
+      onSuccess={() => console.log('Purchase complete')}
+      onError={(error) => console.error('Purchase failed', error)}
+    />
+  );
+}
+```
+</Tab>
+<Tab title="SEI">
+```tsx title="src/App.tsx"
+import { defineChain } from 'thirdweb/chains';
+import { BuyWidget } from 'thirdweb/react';
+import { client } from './client';
+
+const seiMainnet = defineChain(1329);
+
+export default function App() {
+  return (
+    <BuyWidget
+      client={client}
+      chain={seiMainnet}
+      amount="10"
+      title="Add SEI on Sei"
+      onSuccess={() => console.log('Purchase complete')}
+      onError={(error) => console.error('Purchase failed', error)}
+    />
+  );
+}
+```
+</Tab>
+</Tabs>
+
+`defineChain(1329)` defines Sei Mainnet by its EVM chain ID. Without a `tokenAddress`, the widget buys the chain's native token, SEI.
+</Step>
+<Step title="Run the dApp">
+Start the development server:
+
+```bash
+npm run dev
+```
+
+Open `http://localhost:5173`. The widget shows the amount and a **Buy** button.
+
+If the widget shows **Failed to fetch token details**, thirdweb rejected the request. Check the client ID in `.env.local` and the allowed domains in your thirdweb project. Then restart the development server, because Vite reads `.env` files only when it starts.
+</Step>
+</Steps>
+
+<Warning>
+thirdweb Payments isn't enabled on Sei Testnet (EVM chain ID `1328`). Every purchase uses real funds on Sei Mainnet, so test with a small amount.
+</Warning>
+
+After a test purchase, search for the wallet address on [Seiscan](https://seiscan.io). The new balance confirms that the tokens arrived.
+
+## Configure the widget
+
+These `BuyWidget` props control the purchase:
+
+| Prop | Description |
+| --- | --- |
+| `chain` | The chain to buy on. `defineChain(1329)` is Sei Mainnet. |
+| `tokenAddress` | The token to buy. Leave it out to buy SEI. |
+| `amount` | The token amount, as a decimal string such as `"10"`. |
+| `receiverAddress` | The address that receives the tokens. The default is the connected wallet. |
+| `paymentMethods` | `["card"]`, `["crypto"]`, or both. The default is both. |
+| `country` | The user's two-letter country code (ISO 3166-1 alpha-2). thirdweb uses it to check which on-ramp providers serve the user. |
+| `onSuccess`, `onError`, `onCancel` | Callbacks for the result of the purchase. |
+
+For every prop, see the [`BuyWidget` reference](https://portal.thirdweb.com/references/typescript/v5/BuyWidget).
+
+## Add a swap tab
+
+`BridgeWidget` combines a **Swap** tab and a **Buy** tab. The **Swap** tab swaps one token for another, including across chains. The **Buy** tab works like `BuyWidget` and uses a card by default.
+
+To show both tabs, replace the contents of `src/App.tsx`:
+
+```tsx title="src/App.tsx"
+import { BridgeWidget } from 'thirdweb/react';
+import { client } from './client';
+
+// Native USDC on Sei Mainnet
+const USDC_ADDRESS = '0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392';
+
+export default function App() {
+  return (
+    <BridgeWidget
+      client={client}
+      buy={{ chainId: 1329, tokenAddress: USDC_ADDRESS, amount: '10' }}
+      swap={{
+        prefill: {
+          buyToken: { chainId: 1329, tokenAddress: USDC_ADDRESS }
         }
       }}
     />
@@ -54,4 +230,11 @@ function Example() {
 }
 ```
 
-[See how Payments works in the playground](https://playground.thirdweb.com/payments?utm_source=sei&utm_medium=documentation&utm_campaign=chain_docs)
+For all options, see the [`BridgeWidget` reference](https://portal.thirdweb.com/references/typescript/v5/BridgeWidget).
+
+## Resources
+
+- [thirdweb Payments documentation](https://portal.thirdweb.com/payments?utm_source=sei&utm_medium=documentation&utm_campaign=chain_docs)
+- [thirdweb Bridge FAQ](https://portal.thirdweb.com/bridge/faq)
+- [thirdweb playground](https://playground.thirdweb.com/bridge?utm_source=sei&utm_medium=documentation&utm_campaign=chain_docs)
+- [thirdweb account abstraction on Sei](/evm/wallet-integrations/thirdweb)

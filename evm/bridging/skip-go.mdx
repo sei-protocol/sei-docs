@@ -1,0 +1,346 @@
+---
+title: 'Bridge to and from Sei EVM with Skip Go'
+sidebarTitle: 'Skip Go'
+description: 'Move WETH and USDT0 between Sei Mainnet and Ethereum, Arbitrum, or Base with Skip Go over Stargate and LayerZero, with the client library, widget, or API.'
+keywords: ['skip go', 'skip', 'stargate', 'layerzero', 'weth', 'usdt0', 'bridge', 'cross-chain', 'widget', 'sei evm']
+---
+
+[Skip Go](https://docs.skip.build/go/general/getting-started) is a cross-chain routing API with a TypeScript client library and a React widget. For Sei, Skip Go returns routes that move WETH over [Stargate](https://stargate.finance) and USDT0 over [LayerZero](/evm/bridging/layerzero) between Sei Mainnet and other Ethereum Virtual Machine (EVM) chains. This page covers those EVM routes.
+
+Use Skip Go when your dApp already uses Skip Go for other chains, or when you move WETH or USDT0 between Sei and Ethereum, Arbitrum, or Base. For USDC, native SEI, or a swap as part of the transfer, use [LI.FI](/evm/bridging/lifi).
+
+<Warning>
+Inter-Blockchain Communication (IBC) is disabled on Sei in both directions. Skip Go still lists a Cosmos chain for Sei, with the chain ID `pacific-1`. IBC routes to and from that chain don't work, and the Cosmos side of Sei is deprecated (SIP-3). Use the EVM chain ID `1329` in every request. See [IBC is disabled](/learn/sip-03-migration#ibc-is-disabled).
+</Warning>
+
+## Supported routes
+
+This table lists the routes that Skip Go's route API returned on December 8, 2026, for the main tokens on Sei, to and from Ethereum, Arbitrum, and Base. Both routes work in both directions, and each one needs one transaction on the source chain.
+
+| Token on Sei | Other side | Bridge |
+| --- | --- | --- |
+| WETH | ETH on Ethereum, Arbitrum, or Base | Stargate |
+| USDT0 | USDT on Ethereum, or USDT0 on Arbitrum | LayerZero |
+
+Skip Go returned no route for these requests:
+
+- USDC on Sei, to or from USDC on Ethereum, Arbitrum, or Base.
+- Native SEI, to or from ETH or USDC on Ethereum, Arbitrum, or Base.
+- Routes that change the token, such as USDC on Arbitrum to WETH on Sei. Skip Go lists no swap venues on Sei EVM.
+
+<Info>
+In the REST API and the client library, Stargate and LayerZero routes are opt-in. Request them with the `stargate` and `layer_zero` experimental features. Without these flags, Skip Go returns `no routes found` for every route to or from Sei. Skip's [experimental features page](https://docs.skip.build/go/advanced-transfer/experimental-features) says that both turned on automatically in March 2025, but the live API still requires the flags. The widget sends them by default.
+</Info>
+
+## Sei reference
+
+Each contract below has deployed code on Sei Mainnet (checked with `eth_getCode`).
+
+| Item | Value |
+| --- | --- |
+| Skip Go chain ID for Sei EVM | `"1329"` (a string) |
+| WETH | [`0x160345fC359604fC6e70E3c5fAcbdE5F7A9342d8`](https://seiscan.io/address/0x160345fC359604fC6e70E3c5fAcbdE5F7A9342d8) |
+| USDT0 | [`0x9151434b16b9763660705744891fA906F660EcC5`](https://seiscan.io/address/0x9151434b16b9763660705744891fA906F660EcC5) |
+| Stargate contract for WETH, the approval spender for WETH that leaves Sei | [`0x5c386D85b1B82FD9Db681b9176C8a4248bb6345B`](https://seiscan.io/address/0x5c386D85b1B82FD9Db681b9176C8a4248bb6345B) |
+| USDT0 Omnichain Fungible Token (OFT) adapter on LayerZero, the approval spender for USDT0 that leaves Sei | [`0x56Fe74A2e3b484b921c447357203431a3485CC60`](https://seiscan.io/address/0x56Fe74A2e3b484b921c447357203431a3485CC60) |
+| LayerZero endpoint ID for Sei Mainnet | `30280` |
+| Native token denoms | `ethereum-native`, `arbitrum-native`, `base-native`, and `sei-native` |
+| Explorer | [Seiscan](https://seiscan.io) |
+
+ERC-20 tokens use their contract address as the denom.
+
+## Prerequisites
+
+- Node.js 20 or later.
+- A wallet that holds the token that you send, plus native gas on the source chain.
+- Extra native token on the source chain for the bridge's messaging fee. Skip Go adds this fee to the transaction value: ETH when you send from Ethereum, Arbitrum, or Base, and SEI when you send from Sei.
+
+## Use the client library
+
+<Steps>
+  <Step title="Set up a project">
+    ```bash
+    mkdir skip-sei && cd skip-sei
+    npm init -y
+    npm install @skip-go/client viem protobufjs
+    npm install --save-dev tsx
+    ```
+
+    <Note>`@skip-go/client` 1.7.3 imports `protobufjs` but doesn't list it as a dependency. Without `protobufjs`, the scripts fail with `Cannot find package 'protobufjs'`.</Note>
+  </Step>
+  <Step title="Get a route into Sei">
+    This script asks Skip Go how to move 0.01 ETH from Arbitrum to WETH on Sei. It doesn't sign or send anything.
+
+    ```typescript title="route.mts"
+    import { route } from '@skip-go/client';
+    import { formatUnits } from 'viem';
+
+    const result = await route({
+      amountIn: '10000000000000000', // 0.01 ETH (18 decimals)
+      sourceAssetChainId: '42161', // Arbitrum
+      sourceAssetDenom: 'arbitrum-native', // ETH on Arbitrum
+      destAssetChainId: '1329', // Sei Mainnet
+      destAssetDenom: '0x160345fC359604fC6e70E3c5fAcbdE5F7A9342d8', // WETH on Sei
+      experimentalFeatures: ['stargate', 'layer_zero']
+    });
+    if (!result) throw new Error('No route found');
+
+    const steps = result.operations.map((op) => Object.keys(op).find((key) => !['txIndex', 'amountIn', 'amountOut'].includes(key)));
+    console.log('Steps:', steps.join(', '));
+    console.log('Amount out:', formatUnits(BigInt(result.amountOut), 18), 'WETH');
+    console.log('Transactions to sign:', result.txsRequired);
+    console.log('Estimated time:', result.estimatedRouteDurationSeconds, 'seconds');
+    ```
+
+    Run the script. It uses top-level `await`, so keep the `.mts` extension:
+
+    ```bash
+    npx tsx route.mts
+    ```
+
+    **You are done when you see:**
+
+    ```text
+    Steps: stargateTransfer
+    Amount out: 0.01 WETH
+    Transactions to sign: 1
+    Estimated time: 30 seconds
+    ```
+
+    Each operation in `result.operations` has one key that names the transfer type. Here, `stargateTransfer` means that the route uses Stargate.
+  </Step>
+  <Step title="Execute the route">
+    This script requests the same route and executes it from a private key account.
+
+    ```typescript title="bridge.mts"
+    import { executeRoute, route } from '@skip-go/client';
+    import { createWalletClient, http, type Chain } from 'viem';
+    import { privateKeyToAccount } from 'viem/accounts';
+    import { arbitrum, base, mainnet, sei } from 'viem/chains';
+
+    const account = privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`);
+    const chains: Chain[] = [mainnet, arbitrum, base, sei];
+
+    const result = await route({
+      amountIn: '10000000000000000', // 0.01 ETH (18 decimals)
+      sourceAssetChainId: '42161', // Arbitrum
+      sourceAssetDenom: 'arbitrum-native', // ETH on Arbitrum
+      destAssetChainId: '1329', // Sei Mainnet
+      destAssetDenom: '0x160345fC359604fC6e70E3c5fAcbdE5F7A9342d8', // WETH on Sei
+      experimentalFeatures: ['stargate', 'layer_zero']
+    });
+    if (!result) throw new Error('No route found');
+
+    await executeRoute({
+      route: result,
+      // One address per chain, in the order of requiredChainAddresses
+      userAddresses: result.requiredChainAddresses.map((chainId) => ({ chainId, address: account.address })),
+      getEvmSigner: async (chainId) => {
+        const chain = chains.find((c) => c.id === Number(chainId));
+        if (!chain) throw new Error(`Add chain ${chainId} to the chains list`);
+        return createWalletClient({ account, chain, transport: http() });
+      },
+      onTransactionBroadcast: async ({ chainId, txHash }) => {
+        console.log(`Sent on chain ${chainId}: ${txHash}`);
+      },
+      onTransactionCompleted: async ({ chainId, txHash, status }) => {
+        console.log(`Done on chain ${chainId}: ${txHash} (${status?.state})`);
+      }
+    });
+    ```
+
+    How the script works:
+
+    - `requiredChainAddresses` lists the chains that need an address. For this route, they are the source chain and Sei. The script uses the same EVM address on both.
+    - `getEvmSigner` receives a chain ID as a string and returns a viem wallet client on that chain.
+    - `executeRoute` checks gas balances, sets any ERC-20 approvals, signs and sends each transaction, and tracks the transfer through Skip Go.
+    - `onTransactionBroadcast` runs after each transaction is sent. `onTransactionCompleted` runs after each transaction is confirmed.
+
+    Run it with the key of a funded account:
+
+    ```bash
+    export PRIVATE_KEY=0xYourPrivateKey
+    npx tsx bridge.mts
+    ```
+
+    If the account can't pay for gas, `executeRoute` stops before it sends anything. The error looks like `Insufficient balance for gas on Arbitrum.`
+
+    <Warning>Only pass addresses that your user can sign for. Anyone who has the private key controls the account. Keep the key in an environment variable or a secret manager, and never commit it.</Warning>
+  </Step>
+</Steps>
+
+### Bridge out of Sei
+
+To send USDT0 from Sei to Arbitrum, change only the `route` call in `bridge.mts`:
+
+```typescript title="bridge.mts"
+const result = await route({
+  amountIn: '10000000', // 10 USDT0 (6 decimals)
+  sourceAssetChainId: '1329', // Sei Mainnet
+  sourceAssetDenom: '0x9151434b16b9763660705744891fA906F660EcC5', // USDT0 on Sei
+  destAssetChainId: '42161', // Arbitrum
+  destAssetDenom: '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9', // USDT0 on Arbitrum
+  experimentalFeatures: ['stargate', 'layer_zero']
+});
+```
+
+This route uses LayerZero. Before the transfer, `executeRoute` approves the USDT0 OFT adapter to spend your USDT0. The transfer transaction on Sei also pays the LayerZero messaging fee in SEI. You can read the fee from `result.estimatedFees` before you execute.
+
+To send WETH from Sei back to ETH on Ethereum, Arbitrum, or Base, use the WETH address as `sourceAssetDenom` on chain `'1329'`, and a native denom such as `'arbitrum-native'` as `destAssetDenom`. This Stargate route also asks for an approval, and it pays its messaging fee in SEI.
+
+## Embed the widget
+
+The Skip Go widget is a React component with wallet connection, route selection, and transfer status built in.
+
+<Steps>
+  <Step title="Install the packages">
+    In a React app that uses Vite, install the widget and a plugin for Node.js polyfills:
+
+    ```bash
+    npm install @skip-go/widget
+    npm install --save-dev vite-plugin-node-polyfills
+    ```
+
+    npm also installs the widget's peer dependencies, including `wagmi` 2, `viem`, and `@tanstack/react-query`.
+  </Step>
+  <Step title="Add Node.js polyfills">
+    The widget uses Node.js modules, such as `Buffer`, that browsers don't provide. Without polyfills, the page stays blank, and the console shows `ReferenceError: Buffer is not defined`. Add the plugin to your Vite config:
+
+    ```typescript title="vite.config.ts"
+    import react from '@vitejs/plugin-react';
+    import { defineConfig } from 'vite';
+    import { nodePolyfills } from 'vite-plugin-node-polyfills';
+
+    export default defineConfig({
+      plugins: [react(), nodePolyfills()]
+    });
+    ```
+
+    For webpack and other bundlers, see the [Skip Go widget FAQ](https://docs.skip.build/go/widget/faq).
+  </Step>
+  <Step title="Add the widget">
+    Create a component that opens with ETH on Arbitrum as the source and WETH on Sei as the destination:
+
+    ```tsx title="SeiSkipWidget.tsx"
+    import { Widget } from '@skip-go/widget';
+
+    export function SeiSkipWidget() {
+      return (
+        <Widget
+          defaultRoute={{
+            srcChainId: '42161', // Arbitrum
+            srcAssetDenom: 'arbitrum-native', // ETH on Arbitrum
+            destChainId: '1329', // Sei Mainnet
+            destAssetDenom: '0x160345fC359604fC6e70E3c5fAcbdE5F7A9342d8' // WETH on Sei
+          }}
+        />
+      );
+    }
+    ```
+
+    Render `<SeiSkipWidget />` in your app. When a user enters an amount, the widget quotes the route to WETH on **Sei - EVM**, which is how Skip Go names Sei Mainnet.
+  </Step>
+</Steps>
+
+The widget requests Stargate and LayerZero routes by default, so it needs no extra route settings for Sei. If you pass your own `routeConfig.experimentalFeatures` list, keep `stargate` and `layer_zero` in it, because your list replaces the default list. For themes, chain filters, and other props, see [Widget configuration](https://docs.skip.build/go/widget/configuration).
+
+## Call the API directly
+
+The client library calls the Skip Go REST API at `https://api.skip.build`, and the widget uses the client library. You can call the API from any language.
+
+### Get a route
+
+`POST /v2/fungible/route` returns a quote and the operations of the route:
+
+```bash
+curl -s -X POST https://api.skip.build/v2/fungible/route \
+  -H 'content-type: application/json' \
+  -d '{
+    "amount_in": "10000000000000000",
+    "source_asset_chain_id": "42161",
+    "source_asset_denom": "arbitrum-native",
+    "dest_asset_chain_id": "1329",
+    "dest_asset_denom": "0x160345fC359604fC6e70E3c5fAcbdE5F7A9342d8",
+    "experimental_features": ["stargate", "layer_zero"]
+  }'
+```
+
+This is a real response from December 8, 2026, trimmed to the main fields:
+
+```json
+{
+  "source_asset_chain_id": "42161",
+  "source_asset_denom": "arbitrum-native",
+  "dest_asset_chain_id": "1329",
+  "dest_asset_denom": "0x160345fC359604fC6e70E3c5fAcbdE5F7A9342d8",
+  "amount_in": "10000000000000000",
+  "amount_out": "10000000000000000",
+  "operations": [
+    {
+      "stargate_transfer": {
+        "from_chain_id": "42161",
+        "to_chain_id": "1329",
+        "denom_in": "arbitrum-native",
+        "denom_out": "0x160345fC359604fC6e70E3c5fAcbdE5F7A9342d8",
+        "pool_address": "0xA45B5130f36CDcA45667738e2a258AB09f4A5f7F",
+        "destination_endpoint_id": 30280,
+        "bridge_id": "STARGATE"
+      },
+      "tx_index": 0,
+      "amount_in": "10000000000000000",
+      "amount_out": "10000000000000000"
+    }
+  ],
+  "required_chain_addresses": ["42161", "1329"],
+  "does_swap": false,
+  "txs_required": 1,
+  "estimated_route_duration_seconds": 30,
+  "estimated_fees": [
+    { "fee_type": "BRIDGE", "bridge_id": "STARGATE", "amount": "173636373127532", "fee_behavior": "FEE_BEHAVIOR_DEDUCTED" }
+  ]
+}
+```
+
+The same request without `experimental_features` returns HTTP 404 with `{"code":5, "message":"no routes found", "details":[]}`.
+
+### Get the transaction to sign
+
+Send the route to `POST /v2/fungible/msgs` to get the transaction. Copy these fields from the route response: the source and destination assets and chains, `amount_in`, `amount_out`, and `operations`. Add `address_list`, with one address for each entry in `required_chain_addresses`, and an optional `slippage_tolerance_percent`.
+
+For an EVM source chain, each entry in the `txs` array of the response has an `evm_tx` object with `chain_id`, `to`, `value`, `data`, and `required_erc20_approvals`. Grant the listed approvals first, then send the transaction. In the response for the route above, `value` is the 0.01 ETH transfer plus the Stargate fee from `estimated_fees`. For details, see the [`/v2/fungible/msgs` reference](https://docs.skip.build/go/api-reference/prod/fungible/post-v2fungiblemsgs).
+
+## Troubleshooting
+
+### Every request returns `no routes found`
+
+The client library throws `no routes found`, and the REST API returns HTTP 404 with code `5`. Check these causes:
+
+- The request doesn't include the `stargate` and `layer_zero` experimental features.
+- The token pair isn't in [Supported routes](#supported-routes). For example, Skip Go has no USDC or native SEI route to or from Sei.
+- The request uses the Cosmos chain ID `pacific-1`. IBC is disabled on Sei, so use `1329`.
+
+### `Cannot find package 'protobufjs'`
+
+`@skip-go/client` 1.7.3 imports `protobufjs` without declaring it as a dependency. Install it next to the client: `npm install protobufjs`.
+
+### The widget page is blank
+
+The browser console shows `ReferenceError: Buffer is not defined`. Add Node.js polyfills, as in [Add Node.js polyfills](#embed-the-widget).
+
+### The transaction needs more native token than the amount
+
+The transaction value includes the bridge's messaging fee. On Sei, the LayerZero fee for USDT0 is paid in SEI, on top of gas. Read `estimatedFees` (or `estimated_fees` in the REST API) before you execute.
+
+### Cross-origin errors from the widget
+
+If the browser blocks the widget's API calls with cross-origin resource sharing (CORS) errors on your domain, Skip's widget FAQ says that the domain must be allowlisted. To request it, follow the steps in the [Skip Go widget FAQ](https://docs.skip.build/go/widget/faq).
+
+## Resources
+
+- [Skip Go client library: getting started](https://docs.skip.build/go/client/getting-started)
+- [Executing a route](https://docs.skip.build/go/client/executing-a-route)
+- [Skip Go widget: getting started](https://docs.skip.build/go/widget/getting-started)
+- [`/v2/fungible/route` reference](https://docs.skip.build/go/api-reference/prod/fungible/post-v2fungibleroute)
+- [LayerZero on Sei](/evm/bridging/layerzero)
+- [LI.FI](/evm/bridging/lifi), for USDC and native SEI routes
+- [SIP-03 migration guide](/learn/sip-03-migration)

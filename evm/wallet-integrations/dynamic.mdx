@@ -1,0 +1,334 @@
+---
+title: 'Connect wallets to your Sei dApp with Dynamic'
+sidebarTitle: 'Dynamic'
+description: 'Use the Dynamic JavaScript SDK to connect wallets in a Sei dApp, show the address and SEI balance, and sign and send transactions on Sei Testnet.'
+keywords: ['dynamic', 'wallet connection', 'connect wallet', 'javascript sdk', 'react', 'viem', 'sei testnet']
+---
+
+[Dynamic](https://www.dynamic.xyz/docs) is a wallet connection and authentication platform for dApps. Its JavaScript software development kit (SDK) connects browser wallets, such as MetaMask. It can also create embedded wallets for users who sign in with email or a social account.
+
+Sei Mainnet and Sei Testnet are in Dynamic's built-in network list. You turn them on in the Dynamic dashboard, so your code needs no Sei network configuration.
+
+In this guide, you build a React app that does the following:
+
+1. Connects a browser wallet with Dynamic's prebuilt connect wallet widget.
+2. Shows the wallet's address, network, and SEI balance.
+3. Switches the wallet to Sei Testnet.
+4. Signs a message and sends a transaction on Sei Testnet.
+
+<Info>
+This guide adds Dynamic to your own dApp. If you want one wallet that users carry across Sei dApps, use [Sei Global Wallet](/evm/sei-global-wallet) instead. Sei Global Wallet is built on Dynamic.
+</Info>
+
+<Note>
+Dynamic has two React integrations. This guide uses the JavaScript SDK (the `@dynamic-labs-sdk/*` packages), which Dynamic recommends for new apps. If your dApp already uses the older React SDK (`@dynamic-labs/sdk-react-core`), see [Use wagmi or the older SDK](#use-wagmi-or-the-older-sdk).
+</Note>
+
+## Before you start
+
+You need:
+
+- Node.js 20.19 or later. The current Vite release requires Node.js 20.19+ or 22.12+.
+- A [Dynamic account](https://console.dynamic.xyz).
+- A browser wallet, such as MetaMask.
+- Testnet SEI to pay for gas. Get it from the [Sei faucet](/learn/faucet).
+
+## Set up the dashboard
+
+<Steps>
+<Step title="Open your project">
+Sign in to the [Dynamic Console](https://console.dynamic.xyz). Create a project, or open an existing one. Each project has a **Sandbox** environment and a **Live** environment. Use Sandbox while you build.
+</Step>
+<Step title="Turn on the Sei networks">
+Open [**Chains & Networks**](https://console.dynamic.xyz/dashboard/chains-and-networks). Turn on **EVM**. Then turn on Sei Mainnet (chain ID `1329`) and Sei Testnet (chain ID `1328`). Dynamic's network list names Sei Mainnet `Sei Network`.
+</Step>
+<Step title="Copy your environment ID">
+Open [**Developers** > **API & SDK Keys**](https://console.dynamic.xyz/dashboard/developer/api) and copy the **Environment ID**. Sandbox and Live have different environment IDs.
+</Step>
+<Step title="Check the allowed origins">
+Dynamic accepts SDK requests from any website until you add an allowed cross-origin resource sharing (CORS) origin. If your environment already lists origins under [**Security**](https://console.dynamic.xyz/dashboard/settings/security), click **Create Origin** and add `http://localhost:5173`.
+</Step>
+</Steps>
+
+## Create the project
+
+Create a React app with Vite. Then install the Dynamic packages:
+
+```bash
+npm create vite@latest sei-dynamic-dapp -- --template react-ts
+cd sei-dynamic-dapp
+npm install @dynamic-labs-sdk/client@1 @dynamic-labs-sdk/evm@1 @dynamic-labs-sdk/react-hooks@1 @dynamic-labs-sdk/react-ui@1 @tanstack/react-query@5 viem@2
+```
+
+| Package | What it does |
+| --- | --- |
+| `@dynamic-labs-sdk/client` | Creates the Dynamic client and provides the wallet functions |
+| `@dynamic-labs-sdk/evm` | Adds Ethereum Virtual Machine (EVM) wallets and viem helpers |
+| `@dynamic-labs-sdk/react-hooks` | Provides React hooks that re-render when wallet state changes |
+| `@dynamic-labs-sdk/react-ui` | Provides the prebuilt connect wallet widget |
+| `@tanstack/react-query` | Runs the queries behind the Dynamic React hooks |
+| `viem` | Builds the transaction |
+
+<Warning>
+Keep every `@dynamic-labs-sdk/*` package on the same version. The SDK checks the versions at startup and throws a `VersionMismatchError` when they differ.
+</Warning>
+
+Create a `.env.local` file in the project root. Add your environment ID:
+
+```bash title=".env.local"
+VITE_DYNAMIC_ENVIRONMENT_ID=your-environment-id
+```
+
+Vite exposes variables that start with `VITE_` to your app code.
+
+## Configure the client
+
+Create `src/dynamicClient.ts`. This file creates one Dynamic client for the whole app. It also registers the EVM extension, which adds browser wallets and Dynamic embedded wallets.
+
+```ts title="src/dynamicClient.ts"
+import { createDynamicClient } from '@dynamic-labs-sdk/client';
+import { addEvmExtension } from '@dynamic-labs-sdk/evm';
+
+export const dynamicClient = createDynamicClient({
+  environmentId: import.meta.env.VITE_DYNAMIC_ENVIRONMENT_ID,
+  metadata: { name: 'Sei Dynamic demo' }
+});
+
+addEvmExtension();
+```
+
+The file has no Sei network settings. The client loads the networks that you turned on in the dashboard.
+
+## Add the providers
+
+Replace the contents of `src/main.tsx`:
+
+```tsx title="src/main.tsx"
+import '@dynamic-labs-sdk/react-ui/index.css';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { DynamicProvider } from '@dynamic-labs-sdk/react-hooks';
+import { DynamicUiProvider } from '@dynamic-labs-sdk/react-ui';
+import { dynamicClient } from './dynamicClient';
+import App from './App';
+
+const queryClient = new QueryClient();
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <DynamicProvider client={dynamicClient}>
+        <DynamicUiProvider>
+          <App />
+        </DynamicUiProvider>
+      </DynamicProvider>
+    </QueryClientProvider>
+  </StrictMode>
+);
+```
+
+The Dynamic hooks run on TanStack Query, so `QueryClientProvider` goes outside `DynamicProvider`. `DynamicUiProvider` and the stylesheet import style the widget.
+
+## Connect a wallet and transact on Sei
+
+Replace the contents of `src/App.tsx`:
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import {
+  addNetwork,
+  NetworkNotAddedError,
+  removeWalletAccount,
+  signMessage,
+  switchActiveNetwork
+} from '@dynamic-labs-sdk/client';
+import { isEvmWalletAccount, type EvmWalletAccount } from '@dynamic-labs-sdk/evm';
+import { createWalletClientForWalletAccount } from '@dynamic-labs-sdk/evm/viem';
+import {
+  useGetActiveNetworkData,
+  useGetNativeBalance,
+  useGetWalletAccounts
+} from '@dynamic-labs-sdk/react-hooks';
+import { ConnectWalletOptionWidget } from '@dynamic-labs-sdk/react-ui';
+import { getAddress, parseEther } from 'viem';
+
+// Dynamic uses the EVM chain ID as the network ID
+const SEI_TESTNET = '1328';
+
+export default function App() {
+  const { data: walletAccounts = [] } = useGetWalletAccounts();
+  const walletAccount = walletAccounts.find(isEvmWalletAccount);
+
+  if (!walletAccount) return <ConnectWalletOptionWidget />;
+  return <Wallet walletAccount={walletAccount} />;
+}
+
+function Wallet({ walletAccount }: { walletAccount: EvmWalletAccount }) {
+  const { data: activeNetwork } = useGetActiveNetworkData({ walletAccount });
+  const { data: nativeBalance } = useGetNativeBalance({ walletAccount });
+  const [signature, setSignature] = useState('');
+  const [txHash, setTxHash] = useState('');
+  const [error, setError] = useState('');
+
+  const network = activeNetwork?.networkData;
+  const onSeiTestnet = network?.networkId === SEI_TESTNET;
+
+  async function switchToSeiTestnet() {
+    try {
+      await switchActiveNetwork({ walletAccount, networkId: SEI_TESTNET });
+    } catch (err) {
+      if (!(err instanceof NetworkNotAddedError)) throw err;
+      await addNetwork({ walletAccount, networkData: err.networkData });
+      await switchActiveNetwork({ walletAccount, networkId: SEI_TESTNET });
+    }
+  }
+
+  async function sign() {
+    const result = await signMessage({ walletAccount, message: 'Hello from Sei' });
+    setSignature(result.signature);
+  }
+
+  async function sendToSelf() {
+    const walletClient = await createWalletClientForWalletAccount({ walletAccount });
+    const hash = await walletClient.sendTransaction({
+      to: getAddress(walletAccount.address),
+      value: parseEther('0.001')
+    });
+    setTxHash(hash);
+  }
+
+  function run(action: () => Promise<void>) {
+    setError('');
+    action().catch((err) => setError(String(err)));
+  }
+
+  return (
+    <main>
+      <p>Address: {walletAccount.address}</p>
+      <p>Network: {network?.displayName ?? 'Not enabled in Dynamic'}</p>
+      <p>
+        Balance: {nativeBalance?.balance ?? '…'} {network?.nativeCurrency.symbol}
+      </p>
+
+      {onSeiTestnet ? (
+        <button onClick={() => run(sendToSelf)}>Send 0.001 SEI to yourself</button>
+      ) : (
+        <button onClick={() => run(switchToSeiTestnet)}>Switch to Sei Testnet</button>
+      )}
+      <button onClick={() => run(sign)}>Sign a message</button>
+      <button onClick={() => run(() => removeWalletAccount({ walletAccount }))}>Disconnect</button>
+
+      {signature && <p>Signature: {signature}</p>}
+      {txHash && (
+        <p>
+          Transaction: <a href={`https://testnet.seiscan.io/tx/${txHash}`}>{txHash}</a>
+        </p>
+      )}
+      {error && <p>{error}</p>}
+    </main>
+  );
+}
+```
+
+How the code works:
+
+- `useGetWalletAccounts` returns the connected wallets. Until a wallet connects, the app shows `ConnectWalletOptionWidget`.
+- `useGetActiveNetworkData` and `useGetNativeBalance` read the wallet's current network and balance. Both refetch when the wallet changes networks.
+- `switchActiveNetwork` asks the wallet to switch to Sei Testnet. If the wallet doesn't have the network yet, the call throws `NetworkNotAddedError`. The app then calls `addNetwork` with the network data from Dynamic and switches again.
+- `signMessage` asks the wallet to sign a text message.
+- `createWalletClientForWalletAccount` returns a viem wallet client for the wallet's active network. The app uses it to send 0.001 SEI to the wallet's own address.
+
+## Run the dApp
+
+Start the development server:
+
+```bash
+npm run dev
+```
+
+Open `http://localhost:5173`. Then follow these steps:
+
+1. Choose your wallet in the widget, and approve the connection.
+2. Click **Switch to Sei Testnet**, and approve the request in your wallet.
+3. Click **Sign a message**, and approve the signature.
+4. Click **Send 0.001 SEI to yourself**, and confirm the transaction.
+
+<Check>
+The page shows your address, `Sei Testnet` as the network, and your SEI balance. After you send, the transaction hash links to the transaction on [Seiscan](https://testnet.seiscan.io).
+</Check>
+
+## Use your own RPC endpoints
+
+Dynamic reads balances through the remote procedure call (RPC) URLs set for each network. It also passes these URLs to the wallet when it adds Sei Testnet to the wallet. You can set the URLs in the dashboard. You can also set them in code with a `networksData` transformer.
+
+This version of `src/dynamicClient.ts` points Sei Mainnet and Sei Testnet at the public Sei endpoints. To use a dedicated endpoint, replace the URLs with your provider's URLs. For a list of providers, see [RPC providers](/learn/rpc-providers).
+
+```ts title="src/dynamicClient.ts"
+import { createDynamicClient } from '@dynamic-labs-sdk/client';
+import { addEvmExtension } from '@dynamic-labs-sdk/evm';
+
+const SEI_RPC_URLS: Record<string, string> = {
+  '1329': 'https://evm-rpc.sei-apis.com',
+  '1328': 'https://evm-rpc-testnet.sei-apis.com'
+};
+
+export const dynamicClient = createDynamicClient({
+  environmentId: import.meta.env.VITE_DYNAMIC_ENVIRONMENT_ID,
+  metadata: { name: 'Sei Dynamic demo' },
+  transformers: {
+    networksData: (networks) =>
+      networks.map((network) => {
+        const rpcUrl = network.chain === 'EVM' ? SEI_RPC_URLS[network.networkId] : undefined;
+        return rpcUrl ? { ...network, rpcUrls: { http: [rpcUrl] } } : network;
+      })
+  }
+});
+
+addEvmExtension();
+```
+
+The transformer only changes networks that you turned on in the dashboard. It doesn't add networks.
+
+## Use wagmi or the older SDK
+
+**wagmi:** To use wagmi hooks with the JavaScript SDK, add `@dynamic-labs-sdk/wagmi`. It keeps a wagmi config in sync with the wallet that Dynamic has selected. See [Wagmi integration](https://www.dynamic.xyz/docs/javascript/migrating-from-react/wagmi).
+
+**React SDK:** If your dApp already uses the React SDK (`@dynamic-labs/sdk-react-core`), you can add Sei without migrating:
+
+- Turn on the Sei networks in the dashboard, as shown earlier. You don't need `overrides.evmNetworks` for Sei.
+- If you use the React SDK's wagmi connector (`@dynamic-labs/wagmi-connector`), install wagmi 2 with `npm install wagmi@2`. The connector requires wagmi 2, and a plain `npm install wagmi` now installs wagmi 3.
+
+Dynamic labels the React SDK as legacy and recommends the JavaScript SDK for new apps. To move an existing app, see [Migrating from React](https://www.dynamic.xyz/docs/javascript/migrating-from-react/overview).
+
+## Troubleshooting
+
+<AccordionGroup>
+<Accordion title="VersionMismatchError at startup">
+Your `@dynamic-labs-sdk/*` packages have different versions. Run `npm ls` to compare them. Then install all of them again at one version.
+</Accordion>
+<Accordion title="The network shows as not enabled in Dynamic">
+The wallet is on a network that your Dynamic environment hasn't turned on. Turn on Sei Mainnet and Sei Testnet under **Chains & Networks**. Then click **Switch to Sei Testnet**.
+</Accordion>
+<Accordion title="The widget has no styles">
+Import `@dynamic-labs-sdk/react-ui/index.css` once, and wrap the app in `DynamicUiProvider`, as in `src/main.tsx`.
+</Accordion>
+<Accordion title="No QueryClient set">
+The Dynamic hooks need TanStack Query. Mount `QueryClientProvider` outside `DynamicProvider`.
+</Accordion>
+<Accordion title="SDK requests fail with a CORS error">
+Your environment has a list of allowed origins, and the list doesn't include your development server. Add `http://localhost:5173` under **Security**.
+</Accordion>
+<Accordion title="The wallet doesn't switch networks">
+Some wallets don't allow apps to switch networks. Call `isProgrammaticNetworkSwitchAvailable` to check. If it returns `false`, ask the user to switch to Sei Testnet in the wallet.
+</Accordion>
+</AccordionGroup>
+
+## Resources
+
+- [Dynamic documentation](https://www.dynamic.xyz/docs)
+- [React quickstart for the JavaScript SDK](https://www.dynamic.xyz/docs/javascript/reference/react-quickstart)
+- [Connect wallet widget](https://www.dynamic.xyz/docs/javascript/building-ui/react-ui/connect-wallet-widget)
+- [Network switching and validation](https://www.dynamic.xyz/docs/javascript/building-ui/network-switching)
+- [Create embedded wallets after sign-in](https://www.dynamic.xyz/docs/javascript/building-ui/post-auth-user-setup)
+- [Dynamic Console](https://console.dynamic.xyz)
