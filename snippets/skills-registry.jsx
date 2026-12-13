@@ -22,7 +22,7 @@ export const SkillsRegistry = () => {
 			title: 'Precompiles',
 			domain: 'Precompiles',
 			href: '/evm/precompiles/example-usage',
-			desc: 'Call Sei precompiles (Staking, Governance, Distribution, JSON, P256, and Addr) from Solidity and viem. Skip the retired Oracle and IBC precompiles.'
+			desc: 'Call Sei precompiles (Staking, Governance, Distribution, JSON, and Addr) from Solidity and viem. Skip the retired Oracle, IBC, and P256 precompiles.'
 		},
 		{
 			id: 'sei-nodes',

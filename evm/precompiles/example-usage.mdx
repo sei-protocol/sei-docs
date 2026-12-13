@@ -25,13 +25,12 @@ Sei precompiles are special smart contracts deployed at fixed addresses. They ex
 | Auth | `0x000000000000000000000000000000000000100D` | Query accounts, auth parameters, and the next account number |
 | Authz | `0x000000000000000000000000000000000000100E` | Query authz grants |
 | Evidence | `0x000000000000000000000000000000000000100F` | Query evidence of validator misbehavior |
-| P256 | `0x0000000000000000000000000000000000001011` | Verify P-256 elliptic curve signatures |
 | Mint | `0x0000000000000000000000000000000000001012` | Query mint parameters and the minter state |
 | Params | `0x0000000000000000000000000000000000001013` | Query module parameters by subspace and key |
 | Slashing | `0x0000000000000000000000000000000000001014` | Query slashing parameters and signing info, and unjail validators |
 | Upgrade | `0x0000000000000000000000000000000000001015` | Query upgrade plans and module versions |
 
-This page shows Bank, Staking, Governance, Distribution, JSON, and Solo. The other precompiles have their own pages: [CosmWasm](/evm/precompiles/cosmwasm-precompiles/cosmwasm), [Address](/evm/precompiles/cosmwasm-precompiles/addr), [Pointer contracts](/evm/evm-parity/examples/pointer-contracts) for both pointer precompiles, [P256](/evm/precompiles/p256-precompile), [Auth](/evm/precompiles/auth), [Authz](/evm/precompiles/authz), [Evidence](/evm/precompiles/evidence), [Mint](/evm/precompiles/mint), [Params](/evm/precompiles/params), [Slashing](/evm/precompiles/slashing), and [Upgrade](/evm/precompiles/upgrade).
+This page shows Bank, Staking, Governance, Distribution, JSON, and Solo. The other precompiles have their own pages: [CosmWasm](/evm/precompiles/cosmwasm-precompiles/cosmwasm), [Address](/evm/precompiles/cosmwasm-precompiles/addr), [Pointer contracts](/evm/evm-parity/examples/pointer-contracts) for both pointer precompiles, [Auth](/evm/precompiles/auth), [Authz](/evm/precompiles/authz), [Evidence](/evm/precompiles/evidence), [Mint](/evm/precompiles/mint), [Params](/evm/precompiles/params), [Slashing](/evm/precompiles/slashing), and [Upgrade](/evm/precompiles/upgrade). To verify P-256 signatures, see [P-256 signature verification](#p-256-signature-verification).
 </Info>
 
 <Warning>The `@sei-js/precompiles` package does not export the IBC and Oracle precompiles. IBC is disabled in both directions, and native Oracle queries are retired. Calls to either precompile cannot succeed on live Sei. See [IBC is disabled](/learn/sip-03-migration#ibc-is-disabled) and [Oracle Precompile (Retired)](/evm/precompiles/oracle).</Warning>
@@ -305,6 +304,29 @@ await tx.wait();
 
 To claim a single payload instead of everything available to the address, use `claimSpecific` with the same argument shape.
 
+## P-256 signature verification
+
+To verify P-256 (secp256r1) signatures, such as passkey and secure enclave signatures, call the standard `P256VERIFY` precompile at `0x0000000000000000000000000000000000000100`. The v6.9 upgrade adds it with Osaka, as [EIP-7951](https://eips.ethereum.org/EIPS/eip-7951) specifies. OpenZeppelin's [`P256`](https://docs.openzeppelin.com/contracts/5.x/api/utils/cryptography#P256) and [`WebAuthn`](https://docs.openzeppelin.com/contracts/5.x/api/utils/cryptography#WebAuthn) libraries call it for you.
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+address constant P256VERIFY = 0x0000000000000000000000000000000000000100;
+
+function verifyP256(bytes32 hash, bytes32 r, bytes32 s, bytes32 x, bytes32 y) view returns (bool) {
+    (bool ok, bytes memory output) = P256VERIFY.staticcall(abi.encodePacked(hash, r, s, x, y));
+    return ok && output.length == 32 && abi.decode(output, (uint256)) == 1;
+}
+```
+
+The v6.9 upgrade also retires Sei's own P256 precompile at `0x0000000000000000000000000000000000001011`. Every call to it reverts with `p256 precompile is retired; use the EIP-7951 P256VERIFY precompile at 0x0000000000000000000000000000000000000100`. To move a contract off it:
+
+- Send the same 160-byte input to `0x0000000000000000000000000000000000000100` as raw calldata, without the `verify(bytes)` ABI encoding. The input is the message hash, `r`, `s`, and the public key's `x` and `y`, 32 bytes each.
+- Treat the 32-byte word `1` as a valid signature. An invalid signature or malformed input returns empty data instead of reverting.
+- Allow 6,900 gas per verification, up from the 3,450 gas that Sei's precompile charged.
+- Replace `P256_PRECOMPILE_ADDRESS`, `P256_PRECOMPILE_ABI`, and `getP256PrecompileEthersV6Contract` from `@sei-js/precompiles`. They still point at the retired precompile.
+
 ## Common patterns
 
 ### Error handling
@@ -405,6 +427,5 @@ For the full ABI reference and all available functions of each precompile, see t
 - [Governance precompile →](/evm/precompiles/governance)
 - [Distribution precompile →](/evm/precompiles/distribution)
 - [JSON precompile →](/evm/precompiles/json)
-- [P256 precompile →](/evm/precompiles/p256-precompile)
 - [CosmWasm precompiles →](/evm/precompiles/cosmwasm-precompiles/example-usage)
 - [Pointer contracts →](/evm/evm-parity/examples/pointer-contracts)
