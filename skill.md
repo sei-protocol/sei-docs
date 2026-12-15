@@ -60,7 +60,7 @@ npx skills add sei-ecosystem    # apps / integrations only
 
 Sei Testnet faucet: https://docs.sei.io/learn/faucet
 
-The Giga testnet (`giga-testnet-1`) is a separate, temporary EVM-only test chain, and a reset deletes every balance and contract on it. Its faucet is https://faucet.giga-testnet-1.platform.sei.io. Of the Sei precompiles, it runs only governance, params, and upgrade, and it has no Multicall3 or CREATE2 deployer contracts. Its base fee follows EIP-1559 with a minimum of 1 gwei, and it refuses transactions with an effective gas price below 1 gwei. The critical facts above describe Sei Mainnet and Sei Testnet. For Giga testnet questions, use https://docs.sei.io/giga/testnet and https://docs.sei.io/giga/rpc-limits.
+The Giga testnet (`giga-testnet-1`) is a separate, temporary EVM-only test chain, and a reset deletes every balance and contract on it. Its faucet is https://faucet.giga-testnet-1.platform.sei.io. Of the Sei precompiles, it runs only governance (`0x0000000000000000000000000000000000001006`), params (`0x0000000000000000000000000000000000001013`), and upgrade (`0x0000000000000000000000000000000000001015`), and it has no Multicall3 or CREATE2 deployer contracts. Its base fee follows EIP-1559 with a minimum of 1 gwei, and it refuses transactions with an effective gas price below 1 gwei. The critical facts above describe Sei Mainnet and Sei Testnet. For Giga testnet questions, use https://docs.sei.io/giga/testnet and https://docs.sei.io/giga/rpc-limits.
 
 Dashboards for staking, governance, bridging, and live chain stats: https://dashboard.sei.io (Sei Mainnet) and https://testnet.dashboard.sei.io (Sei Testnet, with the faucet at https://testnet.dashboard.sei.io/faucet).
 
