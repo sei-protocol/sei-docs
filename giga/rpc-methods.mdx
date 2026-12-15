@@ -16,7 +16,7 @@ The Giga testnet RPC at `https://rpc.giga-testnet-1.platform.sei.io` serves part
 Each group has an example call that runs from your browser against the live RPC.
 
 <Note>
-  This list was checked against calls to `giga-testnet-1` on November 30 and December 1, 2026, and against [`giga/evmonly/rpc`](https://github.com/sei-protocol/sei-chain/tree/7414b3c2dc3c72f65699226810685b8ccd318445/giga/evmonly/rpc) at build `7414b3c`, which the testnet runs. Every error message in the tables comes from a live call. The list can change when the testnet is upgraded or reset.
+  This list was checked against calls to `giga-testnet-1` on December 15, 2026, and against [`giga/evmonly/rpc`](https://github.com/sei-protocol/sei-chain/tree/f704489e0178d877fc9ea56c2be04c2bc7eb0e78/giga/evmonly/rpc) at build `f704489`, which the testnet runs. Every error message in the tables comes from a live call. The list can change when the testnet is upgraded or reset.
 </Note>
 
 ## Served methods
@@ -27,25 +27,25 @@ Each group has an example call that runs from your browser against the live RPC.
 | --- | --- |
 | `eth_chainId` | Returns `0x532` (1330) |
 | `eth_blockNumber` | |
-| `eth_gasPrice` | Returns 1.1 gwei, 10% above the 1 gwei minimum. See [Transactions and gas](/giga/rpc-limits#transactions-and-gas) |
-| `eth_maxPriorityFeePerGas` | Returns 1 gwei. The base fee is always 0 |
+| `eth_gasPrice` | Returns 10% more than the base fee or the 1 gwei minimum, whichever is higher: 1.1 gwei while the base fee is at its minimum. See [Transactions and gas](/giga/rpc-limits#transactions-and-gas) |
+| `eth_maxPriorityFeePerGas` | Returns 1 gwei |
 | `eth_feeHistory` | Up to 1,024 blocks per request |
 | `net_version` | Returns `1330` |
 | `web3_clientVersion` | Returns `Sei/<build>/<os>-<arch>/<go version>` |
 
-<RunSnippet method="web3_clientVersion" network="giga-testnet" title="web3_clientVersion" description="The build that the Giga testnet runs. This page describes build 7414b3c. If the build differs, some rows may have changed." />
+<RunSnippet method="web3_clientVersion" network="giga-testnet" title="web3_clientVersion" description="The build that the Giga testnet runs. This page describes build f704489. If the build differs, some rows may have changed." />
 
 ### Blocks
 
 | Method | Notes |
 | --- | --- |
-| `eth_getBlockByNumber` | `latest`, `safe`, `finalized`, and `pending` return the latest block. `earliest` returns `null` |
+| `eth_getBlockByNumber` | `latest`, `safe`, `finalized`, and `pending` return the latest block. `earliest` returns the oldest block that the RPC keeps |
 | `eth_getBlockByHash` | |
 | `eth_getBlockReceipts` | |
 | `eth_getBlockTransactionCountByNumber` | |
 | `eth_getBlockTransactionCountByHash` | |
 
-<RunSnippet method="eth_getBlockByNumber" params={['earliest', false]} network="giga-testnet" title="eth_getBlockByNumber (earliest)" description="Returns null on the Giga testnet. To find the oldest block that the RPC keeps, see the workarounds at the end of this page." />
+<RunSnippet method="eth_getBlockByNumber" params={['earliest', false]} network="giga-testnet" title="eth_getBlockByNumber (earliest)" description="Returns the oldest block that the RPC keeps, not block 0. Older blocks are outside the history window." />
 
 ### Transactions
 
@@ -56,7 +56,7 @@ Each group has an example call that runs from your browser against the live RPC.
 | `eth_getTransactionReceipt` | |
 | `eth_getTransactionByBlockNumberAndIndex` | |
 | `eth_getTransactionByBlockHashAndIndex` | |
-| `eth_getTransactionCount` | `pending` returns the committed nonce |
+| `eth_getTransactionCount` | `pending` returns the next nonce to use, including admitted transactions that have not reached a block |
 | `eth_getTransactionErrorByHash` | Sei extension. Returns the EVM error of a failed transaction, or an empty string |
 | `eth_getVMError` | Sei extension. Like `eth_getTransactionErrorByHash`, but fails when the transaction has no receipt |
 
@@ -72,8 +72,8 @@ Each group has an example call that runs from your browser against the live RPC.
 
 | Method | Notes |
 | --- | --- |
-| `eth_call` | Capped at 10,000,000 gas. Accepts state and block overrides |
-| `eth_estimateGas` | Capped at 10,000,000 gas |
+| `eth_call` | Capped at 16,777,216 gas. Accepts state and block overrides |
+| `eth_estimateGas` | Capped at 16,777,216 gas |
 | `eth_estimateGasAfterCalls` | Sei extension. Estimates gas for a call after it applies up to 100 earlier calls |
 | `eth_createAccessList` | |
 
@@ -148,8 +148,7 @@ These methods fail with code `-32601`.
 
 - **Health checks.** Call `eth_blockNumber` or `eth_chainId` instead of `net_peerCount`, `net_listening`, or `eth_syncing`.
 - **Raw transactions.** Keep the signed raw transaction in your client when you send it, because the RPC cannot return it later.
-- **Pending transactions.** Poll `eth_getTransactionReceipt` until the receipt appears. The RPC has no pending pool to query.
-- **The oldest kept block.** `eth_getBlockByNumber` with `earliest` returns `null`. Query `eth_getLogs` for a block before the [history window](/giga/rpc-limits#history), and read the earliest available block from the error.
+- **Pending transactions.** Poll `eth_getTransactionReceipt` until the receipt appears. The RPC serves no `txpool_*` methods, and `eth_getTransactionByHash` does not return pending transactions.
 - **Batched reads.** The Giga testnet has no Multicall3 contract. Send reads as a JSON-RPC batch of up to 100 requests instead. In viem, set `http(url, { batch: { batchSize: 100 } })`.
 - **Parity-style traces.** Call `debug_traceBlockByNumber` or `debug_traceTransaction` with `flatCallTracer`.
 - **Signing.** Sign transactions in your wallet or client library, and send them with `eth_sendRawTransaction`.

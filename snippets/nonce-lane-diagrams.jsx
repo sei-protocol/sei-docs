@@ -27,7 +27,7 @@ export const SequentialNonceQueue = () => {
     },
     {
       title: 'Sei rejects instead of queueing',
-      text: 'On Sei under Giga, the producer mempool rejects 7 and 8 with a bad nonce error instead of queueing them. The stall is the same.'
+      text: 'On Sei under Giga, the producer mempool rejects 7 and 8 with a nonce too high error instead of queueing them. The stall is the same.'
     },
     {
       title: 'The usual workaround: more hot wallets',
@@ -107,7 +107,7 @@ export const SequentialNonceQueue = () => {
   const nonce = (i) => {
     if (i === 0) return { c: ok, s: 'landed', dashed: false };
     if (i === 1) return step >= 1 ? { c: bad, s: 'dropped, never landed', dashed: true } : { c: ink, s: 'in flight', dashed: false };
-    if (step >= 3) return { c: warn, s: 'rejected: bad nonce', dashed: false };
+    if (step >= 3) return { c: warn, s: 'rejected: nonce too high', dashed: false };
     return step >= 2 ? { c: warn, s: 'stranded', dashed: false } : { c: ink, s: 'in flight', dashed: false };
   };
 
@@ -166,7 +166,7 @@ export const SequentialNonceQueue = () => {
               <path d="M -3 -3 L 3 3 M 3 -3 L -3 3" stroke={bad} strokeWidth="1.6" strokeLinecap="round" />
             </g>
             <text x={40} y={124} fontSize="10.5" fill={ink} fillOpacity="0.7" style={shown(step >= 2)}>nonces 7 and 8 are signed and valid, but nothing at or above 7 can execute until 6 is filled or replaced</text>
-            <text x={40} y={142} fontSize="10.5" fill={ink} fillOpacity="0.7" style={shown(step >= 3)}>on Sei under Giga the producer mempool rejects 7 and 8 with a bad nonce error rather than queueing them: the same stall</text>
+            <text x={40} y={142} fontSize="10.5" fill={ink} fillOpacity="0.7" style={shown(step >= 3)}>on Sei under Giga the producer mempool rejects 7 and 8 with a nonce too high error rather than queueing them: the same stall</text>
 
             <line x1={40} y1={162} x2={840} y2={162} stroke={ink} strokeOpacity="0.15" strokeWidth="1" />
 

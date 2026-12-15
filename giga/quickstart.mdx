@@ -39,7 +39,7 @@ This guide takes you from an empty folder to a confirmed transaction on `giga-te
     <Warning>Use this key only on test networks. Anyone who has the key controls the account.</Warning>
   </Step>
   <Step title="Fund the account">
-    Open the [Giga testnet faucet](https://faucet.giga-testnet-1.platform.sei.io) and paste the address that the script printed. Complete the human verification when the faucet prompts you, then claim. Each claim sends 100 SEI.
+    Open the [Giga testnet faucet](https://faucet.giga-testnet-1.platform.sei.io) and paste the address that the script printed. Complete the human verification when the faucet prompts you, then claim. Each claim sends 100 SEI, and each address can claim once every 24 hours.
   </Step>
   <Step title="Send a transaction and wait for the receipt">
     Create `send.mts`:
@@ -78,22 +78,22 @@ This guide takes you from an empty folder to a confirmed transaction on `giga-te
     npx tsx send.mts
     ```
 
-    viem takes the priority fee from `eth_maxPriorityFeePerGas`, which returns 1 gwei. The base fee on the Giga testnet is always 0, so the priority fee is the whole gas price, and 1 gwei is the minimum that the node accepts. If you set fees yourself, keep `maxPriorityFeePerGas` at 1 gwei or more.
+    viem reads the base fee from the latest block and takes the priority fee from `eth_maxPriorityFeePerGas`, which returns 1 gwei. The base fee on the Giga testnet is at least 1 gwei, and the node refuses an effective gas price below 1 gwei. If you set fees yourself, set `maxFeePerGas` above the base fee of the latest block, because the base fee can rise over the next two blocks, or use the value from `eth_gasPrice`.
   </Step>
 </Steps>
 
-You are done when you see a `success` status. Your hash and block number differ:
+You are done when you see a `success` status. Your hash, block number, and gas price differ:
 
 ```text
 Balance:  100 SEI
 Sent:     0x8f6c3e0a5b...
-Status:   success in block 6974102
-Gas used: 21000 at 1 gwei
+Status:   success in block 2381512
+Gas used: 21000 at 2 gwei
 ```
 
 ## Send several transactions in a row
 
-On the Giga testnet, `eth_getTransactionCount` with the `pending` tag returns the committed nonce. It does not count transactions that have not reached a block yet. To send several transactions before the first one is confirmed, read the nonce once and count up in your client. Send the transactions in nonce order: the node admits each sender's transactions in order and rejects a gap with `bad nonce`.
+On the Giga testnet, `eth_getTransactionCount` with the `pending` tag returns the next nonce to use: the nonce in the latest block plus the transactions that the validator for your address has admitted and that have not reached a block yet. To send several transactions quickly, read the `pending` nonce once and count up in your client, so that you do not wait for a block between sends. Send the transactions in nonce order, and wait for each send to return before you send the next nonce: the node admits each sender's transactions in order and rejects a nonce that arrives before the one below it with `nonce too high`.
 
 ```typescript title="send-several.mts"
 import { createPublicClient, createWalletClient, defineChain, http, parseEther, type Hash } from 'viem';
@@ -111,7 +111,7 @@ const account = privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`);
 const publicClient = createPublicClient({ chain: seiGigaTestnet, transport: http(), pollingInterval: 250 });
 const walletClient = createWalletClient({ account, chain: seiGigaTestnet, transport: http() });
 
-let nonce = await publicClient.getTransactionCount({ address: account.address });
+let nonce = await publicClient.getTransactionCount({ address: account.address, blockTag: 'pending' });
 const hashes: Hash[] = [];
 for (let i = 0; i < 3; i++) {
   hashes.push(await walletClient.sendTransaction({ to: account.address, value: parseEther('0.001'), nonce: nonce++ }));
@@ -131,9 +131,11 @@ Run it with `npx tsx send-several.mts`. You are done when all three lines say `s
 | --- | --- |
 | `invalid private key, expected hex or 32 bytes, got string` | `PRIVATE_KEY` must be `0x` followed by 64 hex characters. Some wallets export keys without the `0x` prefix, so add it if it's missing |
 | `The total cost (gas * gas fee + value) of executing this transaction exceeds the balance of the account` | The account has no SEI yet. Claim from the [faucet](https://faucet.giga-testnet-1.platform.sei.io), then run the script again |
-| `ethereum transaction effective gas price is below 1000000000` | Your fee settings are below the 1 gwei minimum. Remove them so that viem estimates them, or set `maxPriorityFeePerGas: parseGwei('1')` |
-| `bad nonce: got N, want M` | A nonce was reused or skipped. Wait for your earlier receipts, then read the nonce again with `getTransactionCount` |
-| `ethereum transaction chain ID does not match 1330` | The transaction was signed for another chain. Use chain ID `1330` |
+| `transaction rejected: insufficient fee: effective gas price is below 1000000000` | Your fee settings are below the 1 gwei minimum. Remove them so that viem estimates them, or set `maxFeePerGas` above the base fee of the latest block |
+| `nonce too low` | A transaction with this nonce is already in a block. Read the nonce again with `getTransactionCount` and `blockTag: 'pending'` |
+| `nonce too high` | A nonce was skipped, or a send went out before the one before it was accepted. Send the missing nonce first, or read the nonce again with `getTransactionCount` and `blockTag: 'pending'` |
+| `replacement transaction underpriced` | A transaction with this nonce is still pending. Wait for its receipt, then read the nonce again with `getTransactionCount` and `blockTag: 'pending'` |
+| `invalid chain-id` | The transaction was signed for another chain. Use chain ID `1330` |
 
 For every RPC limit and its error, see [RPC limits](/giga/rpc-limits).
 
