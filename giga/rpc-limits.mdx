@@ -61,7 +61,7 @@ Under heavy load, `eth_sendRawTransaction` can wait for room in the validator's 
 
 The base fee follows EIP-1559, and blocks report it in `baseFeePerGas`. Its minimum is 1 gwei. It rises when a block uses more than half of its 500,000,000 gas limit, and falls back toward 1 gwei when blocks use less. A priority fee is optional: with a priority fee of 0, a transaction pays the base fee.
 
-`eth_maxPriorityFeePerGas` returns 1 gwei. `eth_gasPrice` returns 1.1 gwei, 10% above the minimum. Both suggestions rise only when the latest block used more than 80% of its gas limit. `eth_gasPrice` does not follow the base fee, so when the base fee is above 1.1 gwei, a legacy transaction priced with `eth_gasPrice` is refused. Use EIP-1559 transactions, or read `baseFeePerGas` from the latest block before you set a legacy gas price.
+`eth_gasPrice` does not return the base fee. It returns 10% more than the base fee that the next blocks charge, or 10% more than the 1 gwei minimum when that is higher. While the base fee is at its minimum, `eth_gasPrice` returns 1.1 gwei. A legacy transaction priced with `eth_gasPrice` therefore pays at least the base fee. `eth_maxPriorityFeePerGas` returns 1 gwei. When the latest block used more than 80% of its gas limit, both suggestions rise to include the median priority fee of that block.
 
 <RunSnippet method="eth_maxPriorityFeePerGas" network="giga-testnet" title="eth_maxPriorityFeePerGas" description="The suggested priority fee in wei: 1 gwei." />
 
@@ -134,7 +134,7 @@ The `eth_getLogs` error gives the earliest block that the RPC keeps. Use it to f
 
 - `eth_getTransactionCount` with the `pending` tag counts the transactions that the validator for your address has admitted and that have not reached a block. `latest` counts only the transactions in committed blocks.
 - Each sender's transactions are admitted in nonce order. A transaction whose nonce is above the sender's next nonce is rejected with `nonce too high`, and one whose nonce is already in a block is rejected with `nonce too low`. A transaction does not wait for a gap to fill.
-- A transaction that reuses the nonce of a pending transaction replaces it if it pays a higher fee. Otherwise, it is rejected with `replacement transaction underpriced`. For details, see [Giga mode behavior](/node/technical-reference#giga-mode-behavior-and-per-block-limits).
+- The node accepts a transaction that reuses the nonce of a pending transaction only if it raises both the priority fee and the maximum fee by at least 10%. Otherwise, it is rejected with `replacement transaction underpriced`. An accepted transaction does not remove the pending one: both wait to be included, and whichever runs first uses the nonce. Often the original runs, so do not rely on a replacement to cancel or speed up a transaction. For details, see [Giga mode behavior](/node/technical-reference#giga-mode-behavior-and-per-block-limits).
 - `eth_getTransactionByHash` returns only transactions in committed blocks. It never returns a pending transaction.
 - `latest`, `safe`, `finalized`, and `pending` all name the latest block. A block is final when it is committed, so there is no separate safe or finalized head.
 
