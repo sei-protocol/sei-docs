@@ -19,7 +19,8 @@ export const AddSeiButton = ({ network = 'mainnet', label = 'Add Sei to MetaMask
     chainId: '0x532',
     chainName: 'Sei Giga Testnet',
     rpcUrls: ['https://rpc.giga-testnet-1.platform.sei.io'],
-    nativeCurrency: { name: 'Sei', symbol: 'SEI', decimals: 18 }
+    nativeCurrency: { name: 'Sei', symbol: 'SEI', decimals: 18 },
+    blockExplorerUrls: ['https://giga.seistream.app']
   };
 
   const chainParams =
