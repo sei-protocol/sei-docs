@@ -4,6 +4,15 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a PR supersedes the run in flight. Scheduled and manual runs
+  # get a unique group (run_id), so they are never cancelled or queued.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 defaults:
   run:
     shell: bash
@@ -11,6 +20,7 @@ defaults:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -35,6 +45,12 @@ jobs:
             .pages[] |
             if type == "string" then . else empty end
           ' docs.json)
+          # A mistyped "pages" key yields an empty list, which would otherwise
+          # pass as "All 0 referenced pages exist."
+          if [[ "${#pages[@]}" -eq 0 ]]; then
+            echo "::error::No pages found in docs.json navigation; check the \"pages\" keys."
+            exit 1
+          fi
           for p in "${pages[@]}"; do
             if [[ ! -f "${p}.mdx" && ! -f "${p}.md" ]]; then
               echo "::error::Missing page referenced in docs.json: ${p}"
