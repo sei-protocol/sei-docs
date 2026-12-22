@@ -202,7 +202,9 @@ from `false` to `true` without a state sync. Check 3 only logs a warning.
    version that both DBs can serve. Before v6.7.0, this mismatch aborted startup.
 
 If check 1 or check 2 fails, the correct fix is to either (a) complete the state
-sync described above or (b) set `evm-ss-split = false` and restart. If the
+sync described above or (b) set `evm-ss-split = false` and restart. Use (b) only
+if the node has never run with the split. Otherwise, Cosmos SS does not have the
+EVM writes since then, and EVM queries miss them without an error. If the
 configured EVM SS directory is stale from a failed attempt, remove it before the
 state sync.
 
@@ -232,10 +234,13 @@ WARNING: the commit store and Tendermint roll back to version [TARGET] while the
 WARNING: rebuild the state store from state sync unless the chain replays the same blocks above version [TARGET]
 ```
 
-SC and Tendermint are then at the target height, but both SS DBs stay at their
-current version. If the node replays the same blocks, it writes the same state
-again and the stores agree. If it does not, resync the node with
+If the rollback succeeds, SC and Tendermint are at the target height, but both SS
+DBs stay at their current version. If the node replays the same blocks, it writes
+the same state again and the stores agree. If it does not, resync the node with
 [state sync](/node/statesync).
+
+The rollback can still fail after these warnings, for example when the target is
+[below the FlatKV history floor](/node/troubleshooting#rollback-target-below-the-flatkv-history-floor).
 
 <Warning>Do not set `evm-ss-split = false` to make the rollback work. Cosmos SS does not have the EVM writes, so you still need a state sync.</Warning>
 
