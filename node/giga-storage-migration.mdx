@@ -88,8 +88,8 @@ the importing node's `evm-ss-split`:
 
 - With `evm-ss-split = true`, EVM snapshot nodes go only into EVM SS, and
   non-EVM nodes go only into Cosmos SS.
-- The import path normalizes legacy `evm_flatkv` snapshot nodes to `evm`, so it
-  accepts snapshots from either the old or the new FlatKV module.
+- Since v6.6.0, the import path converts FlatKV snapshot nodes to the plain keys
+  that SS stores. You can import a snapshot from a node with or without FlatKV.
 
 Both stores are then fully populated at the snapshot height, so the node can
 serve reads immediately. A state-sync snapshot does not depend on the SS layout
@@ -181,9 +181,9 @@ The response should contain a `"result"` field, not an RPC error.
 
 ## Safety checks
 
-`seid` runs three DB-state checks at startup and refuses to start if the EVM SS
-and Cosmos SS DBs are inconsistent. They specifically catch the mistake of
-flipping `evm-ss-split` from `false` to `true` without a state sync.
+`seid` runs three DB-state checks at startup. It refuses to start if check 1 or
+check 2 fails. These two checks catch the mistake of flipping `evm-ss-split`
+from `false` to `true` without a state sync. Check 3 only logs a warning.
 
 1. **EVM SS directory missing or empty** (before the EVM SS is opened). This
    check applies when `evm-ss-split = true`. If Cosmos SS already has committed
@@ -195,14 +195,16 @@ flipping `evm-ss-split` from `false` to `true` without a state sync.
    covers the case where the directory exists but its DBs are empty. The WAL
    covers only the last `KeepRecent` blocks, so replay cannot rebuild a fresh
    EVM SS from scratch.
-3. **Mismatched earliest versions, post-recovery.** If the two DBs were
-   populated from different snapshots (or pruned independently), historical
-   reads would be inconsistent. A non-zero earliest-version divergence
-   aborts startup.
+3. **Mismatched earliest versions, post-recovery.** The two DBs can have
+   different earliest versions if they were populated from different snapshots
+   or pruned independently. Since v6.7.0, the node logs a warning and starts. It
+   reports the higher of the two earliest versions, because that is the first
+   version that both DBs can serve. Before v6.7.0, this mismatch aborted startup.
 
-If any check fails, the correct fix is to either (a) complete the state sync
-described above or (b) set `evm-ss-split = false` and restart. If the configured
-EVM SS directory is stale from a failed attempt, remove it before the state sync.
+If check 1 or check 2 fails, the correct fix is to either (a) complete the state
+sync described above or (b) set `evm-ss-split = false` and restart. If the
+configured EVM SS directory is stale from a failed attempt, remove it before the
+state sync.
 
 ## Rollback
 
@@ -216,6 +218,26 @@ To fully reclaim the disk used by EVM SS, revert the setting first. Then stop
 the node and delete the configured EVM SS directory.
 
 <Warning>To roll back cleanly to `evm-ss-split = false`, run another state sync. Under `evm-ss-split = true`, EVM writes go only to the EVM SS DB, so Cosmos SS does not have those writes. If you restart with `evm-ss-split = false`, the node stops opening the EVM SS DB. However, EVM-state queries miss anything written after the Giga state sync until you run state sync again without the split.</Warning>
+
+### `seid rollback` does not roll back the state store
+
+The steps above turn off the split. The `seid rollback` command is different: it
+returns the node to an earlier block. With `evm-ss-split = true`, the command
+cannot roll back the state store. Since v6.7.0, it prints these warnings and
+continues without the state store:
+
+```text
+WARNING: state store rollback skipped: state store rollback does not support evm-ss-split yet; rebuild SS from state sync or set evm-ss-split=false
+WARNING: the commit store and Tendermint roll back to version [TARGET] while the state store stays at version [CURRENT]
+WARNING: rebuild the state store from state sync unless the chain replays the same blocks above version [TARGET]
+```
+
+SC and Tendermint are then at the target height, but both SS DBs stay at their
+current version. If the node replays the same blocks, it writes the same state
+again and the stores agree. If it does not, resync the node with
+[state sync](/node/statesync).
+
+<Warning>Do not set `evm-ss-split = false` to make the rollback work. Cosmos SS does not have the EVM writes, so you still need a state sync.</Warning>
 
 ## FlatKV EVM SC migration flow
 
