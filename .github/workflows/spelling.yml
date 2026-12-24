@@ -8,6 +8,15 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a PR supersedes the run in flight. Scheduled and manual runs
+  # get a unique group (run_id), so they are never cancelled or queued.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 defaults:
   run:
     shell: bash
@@ -15,10 +24,12 @@ defaults:
 jobs:
   typos:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
 
       - name: Check spelling
-        uses: crate-ci/typos@master
+        # v1.53.0. @master is deprecated upstream and frozen at an old release.
+        uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba
         with:
           config: _typos.toml
