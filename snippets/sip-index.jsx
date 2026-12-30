@@ -4,9 +4,9 @@ export const SipIndex = () => {
 	const LIST_URL = `https://api.github.com/repos/${REPO}/contents/sips?ref=${BRANCH}`;
 	// Suffix is bumped whenever parseSip's output shape changes, so a cached
 	// entry from an older build is discarded instead of rendered.
-	const CACHE_KEY = 'sei-sip-index-v1';
+	const CACHE_KEY = 'sei-sip-index-v2';
 	const CACHE_TTL = 3600000;
-	// Highest sip-N.md the fallback path will look for.
+	// Highest sip-NNNN.md the fallback path will look for.
 	const MAX_PROBE = 40;
 
 	const rawUrl = (file) => `https://raw.githubusercontent.com/${REPO}/${BRANCH}/sips/${file}`;
@@ -187,12 +187,12 @@ export const SipIndex = () => {
 		};
 
 		// Fallback for when the unauthenticated API quota is exhausted: probe
-		// sip-1.md through sip-40.md on the raw CDN. Every number is requested
+		// sip-0001.md through sip-0040.md on the raw CDN. Every number is requested
 		// so a withdrawn or reserved number cannot truncate the index the way
 		// stopping after a run of misses would.
 		const loadByProbing = async () => {
 			const numbers = Array.from({ length: MAX_PROBE }, (_, i) => i + 1);
-			const fetched = await Promise.all(numbers.map((n) => readSip(`sip-${n}.md`)));
+			const fetched = await Promise.all(numbers.map((n) => readSip(`sip-${String(n).padStart(4, '0')}.md`)));
 			const found = fetched.filter(Boolean);
 			if (!found.length) throw new Error('No SIPs reachable');
 			return found;
